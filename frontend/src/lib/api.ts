@@ -1,0 +1,202 @@
+const BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+export const TOKEN_KEY = "akash_auth_token";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+export interface Application {
+  id: string;
+  app_id: string;
+  name: string;
+  is_active: boolean;
+  created_at: string;
+  key_count: number;
+}
+
+export interface KeyRecord {
+  id: string;
+  key_string: string;
+  application_id: string;
+  application_name: string | null;
+  label: string | null;
+  status: "active" | "inactive" | "banned";
+  expires_at: string | null;
+  device_limit: number;
+  created_at: string;
+  activated_at: string | null;
+  last_used_at: string | null;
+  device_count: number;
+}
+
+export interface Credentials {
+  app_id: string;
+  app_secret: string;
+  api_url: string;
+  public_key: string;
+  product_id: string;
+}
+
+export interface Manifest {
+  protocol: string;
+  name: string;
+  version: string;
+  description: string;
+  critical_instructions_for_ai_agents: string[];
+  endpoints: Array<{ name: string; method: string; path: string }>;
+  reason_codes: Record<string, string>;
+}
+
+interface ApiErrorPayload {
+  detail?: string | Array<{ msg?: string }>;
+  message?: string;
+}
+
+export function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string): void {
+  window.localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken(): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(TOKEN_KEY);
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const token = getToken();
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError("Cannot reach the AKASH AUTH API. Check that the backend is running.", 0);
+  }
+
+  const text = await response.text();
+  let payload: unknown = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+
+  if (response.status === 401 && !path.startsWith("/api/auth/login")) {
+    clearToken();
+  }
+
+  if (!response.ok) {
+    const errorPayload = payload as ApiErrorPayload | null;
+    let message = `Request failed (${response.status})`;
+    if (errorPayload?.detail) {
+      message = typeof errorPayload.detail === "string"
+        ? errorPayload.detail
+        : errorPayload.detail.map((item) => item.msg ?? "Invalid input").join(", ");
+    } else if (errorPayload?.message) {
+      message = errorPayload.message;
+    }
+    throw new ApiError(message, response.status);
+  }
+
+  return payload as T;
+}
+
+export async function login(email: string, password: string): Promise<void> {
+  const result = await apiFetch<{ access_token: string; token_type: string }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  setToken(result.access_token);
+}
+
+export async function listApplications(): Promise<Application[]> {
+  return apiFetch<Application[]>("/api/admin/applications");
+}
+
+export async function createApplication(name: string): Promise<Application> {
+  return apiFetch<Application>("/api/admin/applications", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function getApplication(appId: string): Promise<Application> {
+  return apiFetch<Application>(`/api/admin/applications/${encodeURIComponent(appId)}`);
+}
+
+export async function getCredentials(appId: string): Promise<Credentials> {
+  return apiFetch<Credentials>(`/api/admin/applications/${encodeURIComponent(appId)}/credentials`);
+}
+
+export async function deleteApplication(appId: string): Promise<void> {
+  await apiFetch<{ message: string }>(`/api/admin/applications/${encodeURIComponent(appId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function listKeys(applicationId?: string): Promise<KeyRecord[]> {
+  const query = applicationId ? `?application_id=${encodeURIComponent(applicationId)}` : "";
+  return apiFetch<KeyRecord[]>(`/api/admin/keys${query}`);
+}
+
+export interface CreateKeyInput {
+  application_id: string;
+  label: string | null;
+  duration: "1d" | "7d" | "30d" | "90d" | "365d" | "lifetime";
+  device_limit: number;
+}
+
+export async function createKey(input: CreateKeyInput): Promise<KeyRecord> {
+  return apiFetch<KeyRecord>("/api/admin/keys", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateKeyStatus(
+  keyId: string,
+  status: "active" | "inactive" | "banned",
+): Promise<KeyRecord> {
+  return apiFetch<KeyRecord>(`/api/admin/keys/${encodeURIComponent(keyId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function deleteKey(keyId: string): Promise<void> {
+  await apiFetch<{ message: string }>(`/api/admin/keys/${encodeURIComponent(keyId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function getManifest(): Promise<Manifest> {
+  return apiFetch<Manifest>("/api/integration/manifest");
+}
+
+export async function checkHealth(): Promise<boolean> {
+  try {
+    await apiFetch<{ status: string }>("/api/health");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export { BASE_URL };
