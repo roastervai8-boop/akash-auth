@@ -6,6 +6,18 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def normalize_database_url(url: str) -> str:
+    """Accept common Postgres URL spellings and return an async SQLAlchemy URL."""
+    cleaned = url.strip().strip('"').strip("'")
+    if not cleaned:
+        return cleaned
+    if cleaned.startswith("postgres://"):
+        return "postgresql+asyncpg://" + cleaned[len("postgres://") :]
+    if cleaned.startswith("postgresql://"):
+        return "postgresql+asyncpg://" + cleaned[len("postgresql://") :]
+    return cleaned
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -16,14 +28,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="before")
     @classmethod
-    def normalize_database_url(cls, values: object) -> object:
-        # Hosts like Render hand out postgresql:// URLs; SQLAlchemy async needs +asyncpg.
+    def normalize_database_url_field(cls, values: object) -> object:
         if isinstance(values, dict):
             url = values.get("database_url")
-            if isinstance(url, str) and url.startswith("postgresql://"):
-                values["database_url"] = url.replace(
-                    "postgresql://", "postgresql+asyncpg://", 1
-                )
+            if isinstance(url, str):
+                values["database_url"] = normalize_database_url(url)
         return values
 
     environment: str = "development"
@@ -50,6 +59,10 @@ class Settings(BaseSettings):
                 )
             if self.secure_cookie is False:
                 raise RuntimeError("SECURE_COOKIE must be true in production")
+            if not self.database_url or "${{" in self.database_url:
+                raise RuntimeError(
+                    "DATABASE_URL must be a resolved PostgreSQL connection string"
+                )
         return self
 
     @property
