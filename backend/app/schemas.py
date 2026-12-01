@@ -119,7 +119,7 @@ class KeyCreate(BaseModel):
     application_id: str = Field(min_length=1, max_length=100)
     label: str | None = Field(default=None, max_length=120)
     duration: DurationLiteral = "30d"
-    device_limit: int = Field(default=1, ge=1, le=100)
+    device_limit: int = Field(default=1, ge=0, le=10000)
 
 
 class KeyOut(ORMModel):
@@ -153,6 +153,7 @@ class KeyStatusResponse(BaseModel):
     status: str | None = None
     expires_at: datetime | None = None
     device_limit: int | None = None
+    unlimited_devices: bool = False
     device_count: int = 0
     required_version: str | None = None
     update_url: str | None = None
@@ -271,7 +272,8 @@ class DeviceValidateResponse(BaseModel):
 
 
 class KeyStatusUpdate(BaseModel):
-    status: Literal["active", "inactive", "banned"]
+    status: Literal["active", "inactive", "banned"] | None = None
+    device_limit: int | None = Field(default=None, ge=0, le=10000)
 
 
 class AuditLogOut(ORMModel):

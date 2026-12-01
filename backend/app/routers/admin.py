@@ -543,14 +543,21 @@ async def update_key_status(
     key = await find_key(db, key_id)
     if key is None:
         raise HTTPException(status_code=404, detail="Key not found")
-    previous = key.status.value
-    key.status = KeyStatus(payload.status)
+    changes: dict[str, object] = {}
+    if payload.status is not None:
+        previous = key.status.value
+        key.status = KeyStatus(payload.status)
+        changes["status"] = {"from": previous, "to": payload.status}
+    if payload.device_limit is not None:
+        previous_limit = key.device_limit
+        key.device_limit = payload.device_limit
+        changes["device_limit"] = {"from": previous_limit, "to": payload.device_limit}
     await log_audit(
         db,
-        action="key.status_update",
+        action="key.update",
         target_type="license_key",
         target_id=key.key_string,
-        details={"from": previous, "to": payload.status},
+        details=changes,
         request=request,
         admin_id=admin.id,
     )

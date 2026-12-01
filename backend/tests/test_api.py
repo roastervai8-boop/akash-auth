@@ -344,3 +344,85 @@ async def test_version_enforcement_heartbeat_variables_and_session_revoke(
         },
     )
     assert new_login.status_code == 200
+
+
+async def test_unlimited_key_allows_multiple_devices_simultaneously(client: AsyncClient) -> None:
+    headers = await admin_headers(client)
+    app_id = await create_app(client, headers, "Unlimited App")
+
+    # Create a single unlimited key (device_limit = 0)
+    res = await client.post(
+        "/api/admin/keys",
+        json={
+            "application_id": app_id,
+            "label": "Shared Unlimited",
+            "duration": "lifetime",
+            "device_limit": 0,
+        },
+        headers=headers,
+    )
+    assert res.status_code == 201, res.text
+    key_data = res.json()
+    assert key_data["device_limit"] == 0
+
+    # 5 distinct devices log in concurrently with the exact same key
+    sessions = []
+    for idx in range(5):
+        login_res = await client.post(
+            "/api/sdk/auth/login",
+            json={
+                "app_id": app_id,
+                "key_string": key_data["key_string"],
+                "username": f"user-{idx}",
+                "device_id": f"pc-device-{idx}",
+                "app_version": "1.0.0",
+                "client_nonce": f"nonce-{idx}",
+            },
+        )
+        assert login_res.status_code == 200, login_res.text
+        sessions.append((f"pc-device-{idx}", login_res.json()["session_token"]))
+
+    # All 5 sessions pass main-page heartbeat scan simultaneously
+    for device_id, token in sessions:
+        hb = await client.post(
+            "/api/sdk/auth/heartbeat",
+            json={
+                "app_id": app_id,
+                "session_token": token,
+                "device_id": device_id,
+                "app_version": "1.0.0",
+                "client_nonce": "scan-1",
+            },
+        )
+        assert hb.json()["valid"] is True
+
+    status_res = await client.post(
+        "/api/sdk/licenses/status",
+        json={"app_id": app_id, "key_string": key_data["key_string"]},
+    )
+    assert status_res.json()["unlimited_devices"] is True
+    assert status_res.json()["device_count"] == 5
+
+    # Also test upgrading a 1-device key to unlimited via PATCH
+    locked_key = await create_key(client, headers, app_id, "30d")
+    patch = await client.patch(
+        f"/api/admin/keys/{locked_key['id']}",
+        json={"device_limit": 0},
+        headers=headers,
+    )
+    assert patch.status_code == 200
+    assert patch.json()["device_limit"] == 0
+
+    # Unlimited key works even on a device previously bound to another key
+    rebind = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": locked_key["key_string"],
+            "username": "user-rebind",
+            "device_id": "pc-device-0",
+            "app_version": "1.0.0",
+            "client_nonce": "rebind-nonce",
+        },
+    )
+    assert rebind.status_code == 200

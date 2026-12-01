@@ -94,6 +94,17 @@ export interface SessionRecord {
   last_heartbeat_at: string | null;
 }
 
+export interface AuditLogRecord {
+  id: string;
+  admin_id: string | null;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  details: Record<string, unknown>;
+  ip_address: string | null;
+  created_at: string;
+}
+
 export interface Manifest {
   protocol: string;
   name: string;
@@ -268,14 +279,25 @@ export async function createKey(input: CreateKeyInput): Promise<KeyRecord> {
   });
 }
 
+export async function updateKey(
+  keyId: string,
+  patch: { status?: "active" | "inactive" | "banned"; device_limit?: number },
+): Promise<KeyRecord> {
+  return apiFetch<KeyRecord>(`/api/admin/keys/${encodeURIComponent(keyId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
 export async function updateKeyStatus(
   keyId: string,
   status: "active" | "inactive" | "banned",
 ): Promise<KeyRecord> {
-  return apiFetch<KeyRecord>(`/api/admin/keys/${encodeURIComponent(keyId)}`, {
-    method: "PATCH",
-    body: JSON.stringify({ status }),
-  });
+  return updateKey(keyId, { status });
+}
+
+export async function listAuditLogs(): Promise<AuditLogRecord[]> {
+  return apiFetch<AuditLogRecord[]>("/api/admin/audit-logs");
 }
 
 export async function resetKeyHwid(keyId: string): Promise<KeyRecord> {

@@ -243,14 +243,17 @@ async def validate_license(
             if not device.is_active:
                 return LicenseValidation(key, app, "DEVICE_BANNED", device_count)
             if device.license_key_id != key.id:
-                return LicenseValidation(key, app, "DEVICE_BOUND_TO_OTHER_KEY", device_count)
+                if key.device_limit == 0:
+                    device.license_key_id = key.id
+                else:
+                    return LicenseValidation(key, app, "DEVICE_BOUND_TO_OTHER_KEY", device_count)
             device.last_seen_at = utcnow()
             if platform:
                 device.platform = platform[:64]
             if app_version:
                 device.app_version = app_version[:64]
         else:
-            if device_count >= key.device_limit:
+            if key.device_limit > 0 and device_count >= key.device_limit:
                 return LicenseValidation(key, app, "DEVICE_LIMIT_REACHED", device_count)
             if bind_device:
                 db.add(

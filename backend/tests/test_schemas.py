@@ -24,5 +24,6 @@ def test_key_validation() -> None:
     assert key.expires_at if hasattr(key, "expires_at") else key.duration == "lifetime"
     with pytest.raises(ValidationError):
         KeyCreate(application_id="app_abc", duration="10d")
+    assert KeyCreate(application_id="app_abc", device_limit=0).device_limit == 0
     with pytest.raises(ValidationError):
-        KeyCreate(application_id="app_abc", device_limit=0)
+        KeyCreate(application_id="app_abc", device_limit=-1)

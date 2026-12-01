@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Copy, KeyRound, Loader2, Plus, Search } from "lucide-react";
+import { Check, Copy, Infinity as InfinityIcon, KeyRound, Loader2, Plus, Search } from "lucide-react";
 import {
   createKey,
   listApplications,
@@ -16,17 +16,17 @@ import { useToast } from "@/components/Toast";
 import { KeysTable } from "@/components/KeysTable";
 
 const DURATIONS: Array<{ value: CreateKeyInput["duration"]; label: string }> = [
-  { value: "1d", label: "1 day" },
-  { value: "7d", label: "7 days" },
-  { value: "30d", label: "30 days" },
-  { value: "90d", label: "90 days" },
-  { value: "365d", label: "365 days" },
+  { value: "1d", label: "1 Day" },
+  { value: "7d", label: "7 Days" },
+  { value: "30d", label: "30 Days" },
+  { value: "90d", label: "90 Days" },
+  { value: "365d", label: "365 Days" },
   { value: "lifetime", label: "Lifetime" },
 ];
 
-type StatusFilter = "all" | KeyRecord["status"];
+type StatusFilter = "all" | KeyRecord["status"] | "unlimited";
 
-export function KeysPanel() {
+export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
   const { success, error: toastError } = useToast();
   const [applications, setApplications] = useState<Application[]>([]);
   const [keys, setKeys] = useState<KeyRecord[]>([]);
@@ -35,13 +35,13 @@ export function KeysPanel() {
   const [appFilter, setAppFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [newKey, setNewKey] = useState<string | null>(null);
+  const [newKey, setNewKey] = useState<{ key: string; unlimited: boolean } | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
   const [form, setForm] = useState({
     application_id: "",
     duration: "30d" as CreateKeyInput["duration"],
     label: "",
-    device_limit: 1,
+    device_limit: 0,
   });
 
   const load = useCallback(async () => {
@@ -82,10 +82,15 @@ export function KeysPanel() {
         label: form.label.trim() || null,
         device_limit: Number(form.device_limit),
       });
-      setNewKey(created.key_string);
-      success("License key generated");
+      setNewKey({ key: created.key_string, unlimited: created.device_limit === 0 });
+      success(
+        created.device_limit === 0
+          ? "Unlimited login license key generated"
+          : "License key generated",
+      );
       setForm((current) => ({ ...current, label: "" }));
       await load();
+      onStatsChanged?.();
     } catch (err) {
       toastError((err as ApiError).message || "Could not generate key");
     } finally {
@@ -95,7 +100,7 @@ export function KeysPanel() {
 
   const handleCopyNewKey = async () => {
     if (!newKey) return;
-    if (await copyToClipboard(newKey)) {
+    if (await copyToClipboard(newKey.key)) {
       setCopiedKey(true);
       success("Key copied");
       window.setTimeout(() => setCopiedKey(false), 1600);
@@ -110,7 +115,14 @@ export function KeysPanel() {
       if (appFilter && key.application_id !== appFilter && key.application_app_id !== appFilter) {
         return false;
       }
-      if (statusFilter !== "all" && key.status !== statusFilter) {
+      if (statusFilter === "unlimited" && key.device_limit !== 0) {
+        return false;
+      }
+      if (
+        statusFilter !== "all" &&
+        statusFilter !== "unlimited" &&
+        key.status !== statusFilter
+      ) {
         return false;
       }
       if (!query) return true;
@@ -125,15 +137,44 @@ export function KeysPanel() {
   return (
     <section className="space-y-6">
       <div className="glass rounded-2xl p-6">
-        <div className="mb-5 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-300 ring-1 ring-blue-500/20">
-            <KeyRound className="h-4 w-4" />
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/25 to-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/25">
+              <KeyRound className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-white">Generate License Key</h2>
+              <p className="text-xs text-slate-400">
+                Create single-device HWID keys or <strong className="text-cyan-300">∞ Unlimited</strong>{" "}
+                multi-login keys usable across any number of PCs.
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-base font-semibold text-white">Generate License Key</h2>
-            <p className="text-xs text-slate-400">
-              Keys are stored server-side, scoped to a single application, and hardware-bound on first login.
-            </p>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { label: "∞ Unlimited", value: 0 },
+              { label: "1 Device", value: 1 },
+              { label: "5 Devices", value: 5 },
+              { label: "25 Devices", value: 25 },
+            ].map((preset) => (
+              <button
+                key={preset.value}
+                type="button"
+                onClick={() => setForm((current) => ({ ...current, device_limit: preset.value }))}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition",
+                  form.device_limit === preset.value
+                    ? preset.value === 0
+                      ? "border-cyan-500/50 bg-cyan-500/18 text-cyan-200"
+                      : "border-violet-500/50 bg-violet-500/18 text-white"
+                    : "border-white/10 bg-white/[0.02] text-slate-400 hover:text-slate-200",
+                )}
+              >
+                {preset.value === 0 && <InfinityIcon className="h-3.5 w-3.5" />}
+                {preset.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -176,12 +217,14 @@ export function KeysPanel() {
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">Device limit</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">
+              Device Limit (0 = ∞)
+            </label>
             <input
               type="number"
-              min={1}
-              max={100}
-              className="input-field"
+              min={0}
+              max={10000}
+              className="input-field font-mono"
               value={form.device_limit}
               onChange={(event) =>
                 setForm((current) => ({ ...current, device_limit: Number(event.target.value) }))
@@ -212,12 +255,17 @@ export function KeysPanel() {
       </div>
 
       {newKey && (
-        <div className="glass animate-fade-in flex flex-col gap-3 rounded-2xl border-emerald-500/30 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="glass animate-fade-in flex flex-col gap-3 rounded-2xl border-emerald-500/35 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-widest text-emerald-300">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-emerald-300">
               New license key generated
+              {newKey.unlimited && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/35 bg-cyan-500/15 px-2 py-0.5 text-[10px] text-cyan-200">
+                  <InfinityIcon className="h-3 w-3" /> Unlimited Logins
+                </span>
+              )}
             </div>
-            <div className="mt-2 break-all font-mono text-base text-white">{newKey}</div>
+            <div className="mt-2 break-all font-mono text-base text-white">{newKey.key}</div>
           </div>
           <button
             type="button"
@@ -240,7 +288,8 @@ export function KeysPanel() {
               </span>
             </h3>
             <p className="mt-1 text-xs text-slate-400">
-              Filter by application, reset HWID bindings, activate, deactivate, ban, or delete keys.
+              Click the <InfinityIcon className="inline h-3.5 w-3.5 text-cyan-300" /> button on any
+              key to toggle unlimited multi-device logins.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -269,19 +318,29 @@ export function KeysPanel() {
         </div>
 
         <div className="mb-4 flex flex-wrap gap-1.5">
-          {(["all", "active", "inactive", "banned"] as const).map((status) => (
+          {(
+            [
+              { id: "all", label: "All" },
+              { id: "active", label: "Active" },
+              { id: "unlimited", label: "∞ Unlimited" },
+              { id: "inactive", label: "Inactive" },
+              { id: "banned", label: "Banned" },
+            ] as const
+          ).map((item) => (
             <button
-              key={status}
+              key={item.id}
               type="button"
-              onClick={() => setStatusFilter(status)}
+              onClick={() => setStatusFilter(item.id)}
               className={cn(
-                "rounded-lg border px-3 py-1.5 text-xs font-medium capitalize transition",
-                statusFilter === status
-                  ? "border-violet-500/40 bg-violet-500/15 text-white"
+                "rounded-lg border px-3 py-1.5 text-xs font-medium transition",
+                statusFilter === item.id
+                  ? item.id === "unlimited"
+                    ? "border-cyan-500/45 bg-cyan-500/15 text-cyan-200"
+                    : "border-violet-500/40 bg-violet-500/15 text-white"
                   : "border-white/8 bg-white/[0.02] text-slate-400 hover:text-slate-200",
               )}
             >
-              {status}
+              {item.label}
             </button>
           ))}
         </div>
@@ -291,7 +350,13 @@ export function KeysPanel() {
             <Loader2 className="h-4 w-4 animate-spin" /> Loading keys...
           </div>
         ) : (
-          <KeysTable records={visibleKeys} onChanged={() => void load()} />
+          <KeysTable
+            records={visibleKeys}
+            onChanged={() => {
+              void load();
+              onStatsChanged?.();
+            }}
+          />
         )}
       </div>
     </section>
