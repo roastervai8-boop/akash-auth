@@ -13,6 +13,7 @@ import {
   Link2,
   Lock,
   ShieldCheck,
+  Sparkles,
   Terminal,
 } from "lucide-react";
 import { BASE_URL, listApplications, listKeys, type Application, type KeyRecord } from "@/lib/api";
@@ -32,6 +33,14 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof LayoutGrid }> = [
   { id: "sdk", label: "SDK & Anti-Crack", icon: Code2 },
   { id: "audit", label: "Audit Logs", icon: History },
 ];
+
+const STAT_TILES = [
+  { key: "apps", label: "Apps", valueClass: "text-white", glow: "rgba(139, 92, 246, 0.3)" },
+  { key: "keys", label: "Total Keys", valueClass: "text-white", glow: "rgba(99, 102, 241, 0.3)" },
+  { key: "unlimited", label: "Unlimited", valueClass: "text-cyan-300", glow: "rgba(34, 211, 238, 0.28)" },
+  { key: "online", label: "Online", valueClass: "text-emerald-300", glow: "rgba(52, 211, 153, 0.28)" },
+  { key: "lock", label: "Version Lock", valueClass: "text-violet-300", glow: "rgba(139, 92, 246, 0.3)" },
+] as const;
 
 function Dashboard() {
   const [tab, setTab] = useState<Tab>("applications");
@@ -58,31 +67,41 @@ function Dashboard() {
   const activeSessions = apps.reduce((sum, app) => sum + app.active_session_count, 0);
   const versionLockedApps = apps.filter((app) => app.enforce_version).length;
 
+  const statValues: Record<(typeof STAT_TILES)[number]["key"], React.ReactNode> = {
+    apps: apps.length,
+    keys: totalKeys,
+    unlimited: unlimitedKeys,
+    online: activeSessions,
+    lock: `${versionLockedApps}/${apps.length}`,
+  };
+
   return (
-    <main className="mx-auto max-w-7xl px-4 pb-16 pt-8 sm:px-6 lg:px-8">
+    <main className="mx-auto max-w-7xl px-4 pb-16 pt-9 sm:px-6 lg:px-8">
       <div className="animate-fade-in-up space-y-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+        {/* ── Hero ─────────────────────────────────────────── */}
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 via-indigo-500 to-blue-500 shadow-lg shadow-violet-500/25">
+            <div className="flex flex-wrap items-center gap-3.5">
+              <div className="logo-tile relative flex h-12 w-12 items-center justify-center rounded-2xl">
                 <ShieldCheck className="h-6 w-6 text-white" />
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                  <h1 className="text-gradient text-2xl font-extrabold tracking-tight sm:text-3xl">
                     AKASH AUTH
                   </h1>
-                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                  <span className="badge-pulse rounded-full border border-emerald-500/35 bg-emerald-500/10 py-0.5 pl-6 pr-2.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
                     VPS Security v2
                   </span>
                 </div>
-                <p className="mt-1 text-sm text-slate-400">
-                  Server-authoritative licensing, live version kill-switches, and unlimited multi-device keys.
+                <p className="mt-1.5 max-w-xl text-sm text-slate-400">
+                  Server-authoritative licensing, live version kill-switches, and unlimited
+                  multi-device keys.
                 </p>
               </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-400">
+            <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2.5 text-xs text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <Lock className="h-3.5 w-3.5 text-violet-400" /> Ed25519 signed proofs
               </span>
@@ -101,34 +120,46 @@ function Dashboard() {
             </div>
           </div>
 
+          {/* ── Stat tiles ───────────────────────────────────── */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            <div className="glass-subtle rounded-xl px-4 py-3 transition hover:border-white/15">
-              <div className="text-[10px] uppercase tracking-wider text-slate-500">Apps</div>
-              <div className="mt-1 text-xl font-semibold text-white">{apps.length}</div>
-            </div>
-            <div className="glass-subtle rounded-xl px-4 py-3 transition hover:border-white/15">
-              <div className="text-[10px] uppercase tracking-wider text-slate-500">Total Keys</div>
-              <div className="mt-1 text-xl font-semibold text-white">{totalKeys}</div>
-            </div>
-            <div className="glass-subtle rounded-xl px-4 py-3 transition hover:border-cyan-500/30">
-              <div className="text-[10px] uppercase tracking-wider text-slate-500">Unlimited</div>
-              <div className="mt-1 text-xl font-semibold text-cyan-300">{unlimitedKeys}</div>
-            </div>
-            <div className="glass-subtle rounded-xl px-4 py-3 transition hover:border-emerald-500/30">
-              <div className="text-[10px] uppercase tracking-wider text-slate-500">Online</div>
-              <div className="mt-1 text-xl font-semibold text-emerald-300">{activeSessions}</div>
-            </div>
-            <div className="glass-subtle col-span-2 rounded-xl px-4 py-3 transition hover:border-violet-500/30 sm:col-span-1">
-              <div className="text-[10px] uppercase tracking-wider text-slate-500">Version Lock</div>
-              <div className="mt-1 text-xl font-semibold text-violet-300">
-                {versionLockedApps}/{apps.length}
+            {STAT_TILES.map((tile, index) => (
+              <div
+                key={tile.key}
+                className={cn(
+                  "glass-subtle stat-card rounded-xl px-4 py-3",
+                  tile.key === "lock" && "col-span-2 sm:col-span-1",
+                )}
+                style={{ "--stat-glow": tile.glow } as React.CSSProperties}
+              >
+                <div className="relative z-10">
+                  <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-slate-500">
+                    <Sparkles
+                      className={cn(
+                        "h-3 w-3",
+                        index === 0 && "text-violet-400",
+                        index === 1 && "text-indigo-400",
+                        index === 2 && "text-cyan-400",
+                        index === 3 && "text-emerald-400",
+                        index === 4 && "text-violet-400",
+                      )}
+                    />
+                    {tile.label}
+                  </div>
+                  <div className={cn("mt-1 text-xl font-bold tracking-tight", tile.valueClass)}>
+                    {statValues[tile.key]}
+                  </div>
+                </div>
               </div>
-            </div>
+            ))}
           </div>
         </div>
       </div>
 
-      <nav className="mt-8 flex flex-wrap gap-1.5 border-b border-white/8" aria-label="Main navigation">
+      {/* ── Segmented tabs ───────────────────────────────────── */}
+      <nav
+        className="glass-subtle mt-9 inline-flex flex-wrap gap-1 rounded-xl p-1.5"
+        aria-label="Main navigation"
+      >
         {TABS.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -138,13 +169,12 @@ function Dashboard() {
               type="button"
               onClick={() => setTab(item.id)}
               className={cn(
-                "-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition",
-                active
-                  ? "border-violet-500 text-white"
-                  : "border-transparent text-slate-400 hover:text-slate-200",
+                "tab-pill inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium",
+                active ? "tab-pill-active" : "text-slate-400",
               )}
+              aria-current={active ? "page" : undefined}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className={cn("h-4 w-4", active && "text-violet-200")} />
               {item.label}
             </button>
           );
@@ -160,24 +190,27 @@ function Dashboard() {
         {tab === "audit" && <AuditLogsPanel />}
       </div>
 
-      <div className="glass mt-10 overflow-hidden rounded-2xl">
+      {/* ── Protocol manifest ────────────────────────────────── */}
+      <div className="glass card-hover mt-10 overflow-hidden rounded-2xl">
         <button
           type="button"
           onClick={() => setProtocolOpen((current) => !current)}
           className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left"
         >
-          <div className="flex items-center gap-3">
-            <Terminal className="h-4 w-4 text-violet-300" />
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-violet-500/30 bg-violet-500/12">
+              <Terminal className="h-4 w-4 text-violet-300" />
+            </div>
             <div>
               <div className="text-sm font-semibold text-white">
                 Protocol Manifest for AI Agents
               </div>
-              <div className="mt-0.5 text-xs text-slate-400">
-                Machine-readable endpoint spec at {BASE_URL}/api/integration/manifest
+              <div className="mt-0.5 font-mono text-xs text-slate-400">
+                {BASE_URL}/api/integration/manifest
               </div>
             </div>
           </div>
-          <span className="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-slate-300">
+          <span className="tab-pill inline-flex items-center gap-1.5 border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300">
             {protocolOpen ? "Hide" : "Read"}
           </span>
         </button>
@@ -195,7 +228,7 @@ function Dashboard() {
               href={`${BASE_URL}/api/docs/integration.json`}
               target="_blank"
               rel="noreferrer"
-              className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-violet-300 hover:text-violet-200"
+              className="btn-secondary mt-4 inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium"
             >
               Open integration manifest <ExternalLink className="h-3.5 w-3.5" />
             </a>
