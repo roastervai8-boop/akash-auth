@@ -12,6 +12,8 @@ import {
   LayoutGrid,
   Link2,
   Lock,
+  LogIn,
+  Monitor,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -23,15 +25,18 @@ import { ApplicationsPanel } from "@/components/ApplicationsPanel";
 import { KeysPanel } from "@/components/KeysPanel";
 import { SdkQuickstartPanel } from "@/components/SdkQuickstartPanel";
 import { AuditLogsPanel } from "@/components/AuditLogsPanel";
+import { ActivityPanel } from "@/components/ActivityPanel";
 import { CountUp } from "@/components/CountUp";
 import { SITE_VERSION_LABEL } from "@/lib/site-version";
 import { cn } from "@/lib/utils";
 
-type Tab = "applications" | "keys" | "sdk" | "audit";
+type Tab = "applications" | "keys" | "sdk" | "runs" | "logins" | "audit";
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof LayoutGrid }> = [
   { id: "applications", label: "Applications", icon: LayoutGrid },
   { id: "keys", label: "License Keys", icon: KeyRound },
+  { id: "runs", label: "Run Details", icon: Monitor },
+  { id: "logins", label: "Login Details", icon: LogIn },
   { id: "sdk", label: "SDK & Anti-Crack", icon: Code2 },
   { id: "audit", label: "Audit Logs", icon: History },
 ];
@@ -198,6 +203,8 @@ function Dashboard() {
           <ApplicationsPanel onStatsChanged={() => void refreshStats()} />
         )}
         {tab === "keys" && <KeysPanel onStatsChanged={() => void refreshStats()} />}
+        {tab === "runs" && <ActivityPanel kind="runs" />}
+        {tab === "logins" && <ActivityPanel kind="logins" />}
         {tab === "sdk" && <SdkQuickstartPanel />}
         {tab === "audit" && <AuditLogsPanel />}
       </div>

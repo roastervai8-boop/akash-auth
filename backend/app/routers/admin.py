@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -624,5 +624,43 @@ async def list_audit_logs(
     db: AsyncSession = Depends(get_db),
     admin: Admin = Depends(require_admin),
 ) -> list[AuditLogOut]:
-    result = await db.execute(select(AuditLog).order_by(AuditLog.created_at.desc()).limit(100))
+    """Admin actions only; SDK run/login activity lives in /activity/*."""
+    result = await db.execute(
+        select(AuditLog)
+        .where(AuditLog.action.notlike("sdk.%"))
+        .order_by(AuditLog.created_at.desc())
+        .limit(100)
+    )
+    return [AuditLogOut.model_validate(row) for row in result.scalars().all()]
+
+
+@router.get("/activity/logins", response_model=list[AuditLogOut])
+async def list_login_activity(
+    limit: int = Query(100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> list[AuditLogOut]:
+    """Every SDK key login attempt with IP, PC name, platform, and key info."""
+    result = await db.execute(
+        select(AuditLog)
+        .where(AuditLog.action.in_(("sdk.login", "sdk.login_failed")))
+        .order_by(AuditLog.created_at.desc())
+        .limit(limit)
+    )
+    return [AuditLogOut.model_validate(row) for row in result.scalars().all()]
+
+
+@router.get("/activity/runs", response_model=list[AuditLogOut])
+async def list_run_activity(
+    limit: int = Query(100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> list[AuditLogOut]:
+    """EXE run check-ins: license startup checks and first heartbeat scans."""
+    result = await db.execute(
+        select(AuditLog)
+        .where(AuditLog.action == "sdk.run")
+        .order_by(AuditLog.created_at.desc())
+        .limit(limit)
+    )
     return [AuditLogOut.model_validate(row) for row in result.scalars().all()]

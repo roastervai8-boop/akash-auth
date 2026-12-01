@@ -13,7 +13,7 @@ from app.antitamper import (
     record_login_failure,
     revoke_token,
 )
-from app.audit import log_audit
+from app.audit import client_ip, log_audit
 from app.db import get_db
 from app.deps import get_access_claims, require_admin
 from app.models import Admin
@@ -23,17 +23,13 @@ from app.security import create_access_token, verify_password
 router = APIRouter(prefix="/auth", tags=["admin-auth"])
 
 
-def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
-
-
 @router.post("/login", response_model=TokenResponse)
 async def login(
     payload: AdminLogin,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
-    ip = _client_ip(request)
+    ip = client_ip(request) or "unknown"
     remaining = lockout_remaining(payload.email, ip)
     if remaining > 0:
         raise HTTPException(
@@ -96,7 +92,7 @@ async def logout(
         action="admin.logout",
         target_type="admin",
         target_id=admin_id,
-        details={"ip": _client_ip(request)},
+        details={"ip": client_ip(request)},
         request=request,
         admin_id=admin_id,
     )

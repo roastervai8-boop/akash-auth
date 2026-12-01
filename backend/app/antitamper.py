@@ -34,6 +34,7 @@ _nonces: dict[str, float] = {}  # "scope\x00nonce" -> monotonic expiry
 _failures: dict[str, list[float]] = {}  # "email\x00ip" -> failure timestamps
 _lock_until: dict[str, float] = {}  # "email\x00ip" -> monotonic lock expiry
 _revoked: dict[str, float] = {}  # jti -> epoch expiry
+_run_last: dict[str, float] = {}  # activity throttle key -> monotonic expiry
 
 
 def _nonce_key(scope: str, nonce: str) -> str:
@@ -126,6 +127,28 @@ def revoke_token(jti: str, expires_at_epoch: float) -> None:
             _revoked[jti] = expires_at_epoch
 
 
+def should_log_run(key: str, interval_sec: float = 60.0) -> bool:
+    """Rate-gate activity rows so check-ins and scans cannot flood the feed.
+
+    Returns True at most once per key per interval. Startup license checks use
+    a60s window per app+device; first-heartbeat-per-session uses a long window
+    so one app launch produces one run row.
+    """
+    now = time.monotonic()
+    with _guard:
+        expiry = _run_last.get(key)
+        if expiry is not None and expiry > now:
+            return False
+        if len(_run_last) >=5000:
+            stale = [k for k, exp in _run_last.items() if exp <= now]
+            for k in stale:
+                del _run_last[k]
+            if len(_run_last) >=5000:
+                _run_last.clear()
+        _run_last[key] = now + interval_sec
+        return True
+
+
 def is_token_revoked(jti: str) -> bool:
     """True when this jti was explicitly revoked and has not yet expired."""
     with _guard:
@@ -145,3 +168,4 @@ def reset_antitamper() -> None:
         _failures.clear()
         _lock_until.clear()
         _revoked.clear()
+        _run_last.clear()

@@ -331,6 +331,13 @@ export async function listAuditLogs(): Promise<AuditLogRecord[]> {
   return apiFetch<AuditLogRecord[]>("/api/admin/audit-logs");
 }
 
+export type ActivityKind = "logins" | "runs";
+
+/** Login Details (key login attempts) or Run Details (EXE check-ins). */
+export async function listActivity(kind: ActivityKind): Promise<AuditLogRecord[]> {
+  return apiFetch<AuditLogRecord[]>(`/api/admin/activity/${kind}`);
+}
+
 export async function resetKeyHwid(keyId: string): Promise<KeyRecord> {
   return apiFetch<KeyRecord>(`/api/admin/keys/${encodeURIComponent(keyId)}/reset-hwid`, {
     method: "POST",

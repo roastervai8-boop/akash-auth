@@ -1,9 +1,10 @@
 """Public SDK endpoints and the machine-readable integration manifest."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.antitamper import consume_nonce, nonce_seen
+from app.antitamper import consume_nonce, nonce_seen, should_log_run
+from app.audit import log_audit, mask_key, user_agent
 from app.db import get_db
 from app.models import Session, SessionStatus
 from app.schemas import (
@@ -74,6 +75,45 @@ REASON_DESCRIPTIONS = {
 }
 
 
+async def _log_login_attempt(
+    db: AsyncSession,
+    payload: UserAuthRequest,
+    request: Request,
+    *,
+    action: str,
+    reason: str,
+    target_id: str | None = None,
+    app_name: str | None = None,
+    key_label: str | None = None,
+    key_masked: str | None = None,
+) -> None:
+    """Persist one SDK login attempt (success or failure) as a Login Details row.
+
+    Commits immediately so the row survives the HTTPException raised next and
+    so a successful session and its activity row land in the same transaction.
+    """
+    await log_audit(
+        db,
+        action=action,
+        target_type="session",
+        target_id=target_id,
+        details={
+            "app_id": payload.app_id,
+            "app_name": app_name,
+            "username": payload.username,
+            "device_id": payload.device_id,
+            "platform": payload.platform,
+            "app_version": payload.app_version,
+            "key_label": key_label,
+            "key_masked": key_masked if key_masked is not None else mask_key(payload.key_string),
+            "user_agent": user_agent(request),
+            "reason": reason,
+        },
+        request=request,
+    )
+    await db.commit()
+
+
 @router.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "service": "akash-auth", "protocol": "akash-auth/v1"}
@@ -139,7 +179,7 @@ async def verify_app(
 
 @router.post("/sdk/licenses/verify", response_model=KeyStatusResponse)
 async def verify_license(
-    payload: KeyStatusRequest, db: AsyncSession = Depends(get_db)
+    payload: KeyStatusRequest, request: Request, db: AsyncSession = Depends(get_db)
 ) -> KeyStatusResponse:
     result = await validate_license(
         db,
@@ -153,6 +193,32 @@ async def verify_license(
         require_version=False,
         commit=True,
     )
+    # Startup check-in from a running EXE: one Run Details row per app+device
+    # per minute, so check-ins and retries never flood the feed.
+    if payload.device_id and should_log_run(f"run|lic|{payload.app_id}|{payload.device_id}"):
+        await log_audit(
+            db,
+            action="sdk.run",
+            target_type="application",
+            target_id=payload.app_id,
+            details={
+                "source": "license_check",
+                "app_id": payload.app_id,
+                "app_name": result.application.name if result.application else None,
+                "device_id": payload.device_id,
+                "platform": payload.platform,
+                "app_version": payload.app_version,
+                "key_label": result.key.label if result.key else None,
+                "key_masked": mask_key(result.key.key_string)
+                if result.key
+                else mask_key(payload.key_string),
+                "user_agent": user_agent(request),
+                "valid": result.valid,
+                "reason": result.reason,
+            },
+            request=request,
+        )
+        await db.commit()
     app_id = str(result.application.id) if result.application else None
     return KeyStatusResponse(
         valid=result.valid,
@@ -199,15 +265,21 @@ async def license_status(
 
 @router.post("/sdk/auth/login", response_model=UserAuthResponse)
 async def user_login(
-    payload: UserAuthRequest, db: AsyncSession = Depends(get_db)
+    payload: UserAuthRequest, request: Request, db: AsyncSession = Depends(get_db)
 ) -> UserAuthResponse:
     # Anti-replay gate: nonce is mandatory and single-use per app. Checked
     # before any database work so captured login requests die here.
     nonce = (payload.client_nonce or "").strip()
     if len(nonce) < 6:
+        await _log_login_attempt(
+            db, payload, request, action="sdk.login_failed", reason="NONCE_REQUIRED"
+        )
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="NONCE_REQUIRED")
     login_scope = f"login|{payload.app_id}"
     if nonce_seen(login_scope, nonce):
+        await _log_login_attempt(
+            db, payload, request, action="sdk.login_failed", reason="NONCE_REUSED"
+        )
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="NONCE_REUSED")
     result = await validate_license(
         db,
@@ -222,7 +294,22 @@ async def user_login(
         commit=False,
     )
     if not result.valid or result.key is None or result.application is None:
+        # Capture before rollback — rollback expires ORM attributes and a
+        # lazy reload here would raise MissingGreenlet.
+        fail_app_name = result.application.name if result.application else None
+        fail_key_label = result.key.label if result.key else None
+        fail_key_masked = mask_key(result.key.key_string) if result.key else mask_key(payload.key_string)
         await db.rollback()
+        await _log_login_attempt(
+            db,
+            payload,
+            request,
+            action="sdk.login_failed",
+            reason=result.reason,
+            app_name=fail_app_name,
+            key_label=fail_key_label,
+            key_masked=fail_key_masked,
+        )
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=result.reason)
 
     now = utcnow()
@@ -241,9 +328,20 @@ async def user_login(
         last_heartbeat_at=now,
     )
     db.add(session)
+    await db.flush()
     variables = await get_app_variables_dict(db, result.application.id)
-    await db.commit()
-    # Session persisted -> this nonce is now spent. Replays get 409 NONCE_REUSED.
+    # Session + Login Details row commit together; nonce is now spent.
+    await _log_login_attempt(
+        db,
+        payload,
+        request,
+        action="sdk.login",
+        reason="AUTH_OK",
+        target_id=str(session.id),
+        app_name=result.application.name,
+        key_label=result.key.label,
+        key_masked=mask_key(result.key.key_string),
+    )
     consume_nonce(login_scope, nonce)
 
     server_time = int(now.timestamp())
@@ -350,7 +448,7 @@ async def validate_auth_session(
 
 @router.post("/sdk/auth/heartbeat", response_model=HeartbeatResponse)
 async def heartbeat_scan(
-    payload: HeartbeatRequest, db: AsyncSession = Depends(get_db)
+    payload: HeartbeatRequest, request: Request, db: AsyncSession = Depends(get_db)
 ) -> HeartbeatResponse:
     """Continuous main-page verification scan with Ed25519 signed challenge-response."""
     now = utcnow()
@@ -402,6 +500,27 @@ async def heartbeat_scan(
         )
 
     variables = await get_app_variables_dict(db, app.id)
+    # First scan of this session marks the EXE as live in Run Details (once
+    # per session, so the every-30s heartbeat loop never floods the feed).
+    if should_log_run(f"run|{hb_scope}", interval_sec=7_776_000.0):  # 90 days ~ session life
+        await log_audit(
+            db,
+            action="sdk.run",
+            target_type="session",
+            target_id=str(result.session.id),
+            details={
+                "source": "heartbeat",
+                "app_id": app.app_id,
+                "app_name": app.name,
+                "device_id": result.session.device_id,
+                "app_version": app.version,
+                "user_agent": user_agent(request),
+                "valid": True,
+                "reason": "OK",
+            },
+            request=request,
+        )
+        await db.commit()
     # All checks passed -> spend the nonce so the same frame cannot be replayed.
     consume_nonce(hb_scope, nonce)
     message = build_auth_signature_message(
