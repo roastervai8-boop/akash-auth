@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { StatusBadge } from "@/components/StatusBadge";
+import { SITE_VERSION_LABEL } from "@/lib/site-version";
 
 export const metadata: Metadata = {
   title: "AKASH AUTH — VPS-Grade License Authentication",
@@ -23,7 +24,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-bold tracking-wide text-white">AKASH&nbsp;AUTH</span>
                   <span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-widest text-violet-300">
-                    v2
+                    {SITE_VERSION_LABEL}
                   </span>
                 </div>
                 <div className="text-[10px] uppercase tracking-[0.24em] text-slate-500">
@@ -40,6 +41,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <span className="inline-block h-1.5 w-1.5 rounded-full bg-violet-400 shadow-[0_0_8px_rgba(139,92,246,0.8)]" />
               <span className="font-medium tracking-wide text-slate-400">AKASH AUTH</span>
+              <span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-widest text-violet-300">
+                {SITE_VERSION_LABEL}
+              </span>
               <span className="text-slate-700">·</span>
               <span>Server-authoritative license &amp; version enforcement</span>
             </div>

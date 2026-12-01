@@ -24,6 +24,7 @@ import { KeysPanel } from "@/components/KeysPanel";
 import { SdkQuickstartPanel } from "@/components/SdkQuickstartPanel";
 import { AuditLogsPanel } from "@/components/AuditLogsPanel";
 import { CountUp } from "@/components/CountUp";
+import { SITE_VERSION_LABEL } from "@/lib/site-version";
 import { cn } from "@/lib/utils";
 
 type Tab = "applications" | "keys" | "sdk" | "audit";
@@ -92,7 +93,7 @@ function Dashboard() {
                     AKASH AUTH
                   </h1>
                   <span className="badge-pulse rounded-full border border-emerald-500/35 bg-emerald-500/10 py-0.5 pl-6 pr-2.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-                    VPS Security v2
+                    VPS Security {SITE_VERSION_LABEL}
                   </span>
                 </div>
                 <p className="mt-1.5 max-w-xl text-sm text-slate-400">

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Activity, Infinity as InfinityIcon, Loader2, Lock, LogOut, Mail, ShieldCheck } from "lucide-react";
 import { clearToken, getToken, login, logoutSession, tokenExpiresAt, UNAUTHORIZED_EVENT, type ApiError } from "@/lib/api";
+import { SITE_VERSION_LABEL } from "@/lib/site-version";
 import { useToast } from "@/components/Toast";
 
 export function LoginGate({ children }: { children: React.ReactNode }) {
@@ -85,7 +86,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
         <div className="grid w-full items-center gap-10 lg:grid-cols-2">
           <div className="hidden space-y-7 lg:block">
             <div className="badge-pulse animate-fade-in-up inline-flex items-center gap-2 rounded-full border border-violet-500/35 bg-violet-500/10 py-1 pl-7 pr-3.5 text-xs font-medium text-violet-200">
-              <ShieldCheck className="h-3.5 w-3.5" /> AKASH AUTH · VPS Security Console
+              <ShieldCheck className="h-3.5 w-3.5" /> AKASH AUTH · VPS Security Console · {SITE_VERSION_LABEL}
             </div>
             <h1
               className="animate-fade-in-up text-4xl font-bold leading-[1.12] tracking-tight text-white xl:text-5xl"
