@@ -291,19 +291,19 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
     <section className="space-y-6">
       <div className="glass rounded-2xl p-6">
         <div className="mb-5 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/15 text-violet-600 ring-1 ring-violet-500/25">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300 ring-1 ring-violet-500/25">
             <Plus className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Create Application</h2>
-            <p className="text-xs text-slate-500">
-              Each application gets an isolated <code className="text-violet-600">APP_ID</code>, Ed25519 signing keys, and version lock.
+            <h2 className="text-base font-semibold text-white">Create Application</h2>
+            <p className="text-xs text-slate-400">
+              Each application gets an isolated <code className="text-violet-300">APP_ID</code>, Ed25519 signing keys, and version lock.
             </p>
           </div>
         </div>
         <form onSubmit={handleCreate} className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
           <div className="xl:col-span-2">
-            <label className="mb-1.5 block text-xs font-medium text-slate-700">Application Name</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">Application Name</label>
             <input
               className="input-field"
               value={name}
@@ -314,7 +314,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-700">Initial Version</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">Initial Version</label>
             <input
               className="input-field font-mono"
               value={version}
@@ -325,7 +325,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-700">Scan Interval (sec)</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">Scan Interval (sec)</label>
             <input
               type="number"
               min={5}
@@ -336,7 +336,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
             />
           </div>
           <div className="flex items-end">
-            <label className="flex h-[42px] w-full cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-100 px-3.5 text-xs text-slate-700">
+            <label className="flex h-[42px] w-full cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-black/40 px-3.5 text-xs text-slate-300">
               <span>Enforce Version</span>
               <input
                 type="checkbox"
@@ -361,10 +361,10 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
 
       <div>
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-sm font-medium text-slate-800">
-            <LayoutGrid className="h-4 w-4 text-violet-600" />
+          <div className="flex items-center gap-2 text-sm font-medium text-slate-200">
+            <LayoutGrid className="h-4 w-4 text-violet-400" />
             All Applications
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700">
+            <span className="rounded-full bg-white/8 px-2 py-0.5 text-[11px] text-slate-300">
               {filteredApps.length}
             </span>
           </div>
@@ -378,7 +378,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                 onChange={(e) => setAppSearch(e.target.value)}
               />
             </div>
-            <div className="flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs">
+            <div className="flex rounded-xl border border-white/10 bg-black/30 p-0.5 text-xs">
               {(["all", "active", "disabled"] as const).map((mode) => (
                 <button
                   key={mode}
@@ -387,8 +387,8 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                   className={cn(
                     "rounded-lg px-2.5 py-1 capitalize transition",
                     appStatusFilter === mode
-                      ? "bg-violet-500/20 text-slate-900"
-                      : "text-slate-500 hover:text-slate-800",
+                      ? "bg-violet-500/20 text-white"
+                      : "text-slate-400 hover:text-slate-200",
                   )}
                 >
                   {mode}
@@ -399,11 +399,11 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
         </div>
 
         {loading ? (
-          <div className="flex items-center gap-2 rounded-2xl border border-slate-200 p-6 text-sm text-slate-500">
+          <div className="flex items-center gap-2 rounded-2xl border border-white/8 p-6 text-sm text-slate-400">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading applications...
           </div>
         ) : filteredApps.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-10 text-center text-sm text-slate-500">
+          <div className="rounded-2xl border border-dashed border-white/10 px-4 py-10 text-center text-sm text-slate-500">
             {applications.length === 0
               ? "No applications yet. Create your first one above."
               : "No applications match your filter."}
@@ -425,7 +425,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                     "glass group cursor-pointer rounded-2xl p-5 text-left transition",
                     isSelected
                       ? "border-violet-500/60 ring-1 ring-violet-500/30"
-                      : "hover:border-slate-300",
+                      : "hover:border-white/20",
                   )}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -439,10 +439,10 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                               : "bg-red-400",
                           )}
                         />
-                        <div className="truncate text-sm font-semibold text-slate-900">{app.name}</div>
+                        <div className="truncate text-sm font-semibold text-white">{app.name}</div>
                       </div>
                       <div className="mt-1.5 flex items-center gap-1.5">
-                        <span className="truncate font-mono text-[11px] text-slate-500">{app.app_id}</span>
+                        <span className="truncate font-mono text-[11px] text-slate-400">{app.app_id}</span>
                         <button
                           type="button"
                           onClick={(e) => {
@@ -451,7 +451,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                               ok ? success("APP_ID copied") : toastError("Copy failed"),
                             );
                           }}
-                          className="rounded p-0.5 text-slate-500 hover:text-violet-600"
+                          className="rounded p-0.5 text-slate-500 hover:text-violet-300"
                           title="Copy APP_ID"
                         >
                           <Copy className="h-3 w-3" />
@@ -459,13 +459,13 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
-                      <span className="rounded-full border border-violet-500/30 bg-violet-500/12 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-violet-700">
+                      <span className="rounded-full border border-violet-500/30 bg-violet-500/12 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-violet-200">
                         v{app.version}
                       </span>
                       <span
                         className={cn(
                           "text-[10px] font-medium",
-                          app.enforce_version ? "text-emerald-600" : "text-amber-600",
+                          app.enforce_version ? "text-emerald-400" : "text-amber-400",
                         )}
                       >
                         {app.enforce_version ? "Version Lock ON" : "Lock OFF"}
@@ -473,17 +473,17 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                     </div>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-center">
+                  <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-white/5 bg-black/25 px-3 py-2 text-center">
                     <div>
-                      <div className="text-xs font-semibold text-slate-900">{app.key_count}</div>
+                      <div className="text-xs font-semibold text-white">{app.key_count}</div>
                       <div className="text-[10px] text-slate-500">Keys</div>
                     </div>
                     <div>
-                      <div className="text-xs font-semibold text-slate-900">{app.device_count}</div>
+                      <div className="text-xs font-semibold text-white">{app.device_count}</div>
                       <div className="text-[10px] text-slate-500">Devices</div>
                     </div>
                     <div>
-                      <div className="text-xs font-semibold text-emerald-600">
+                      <div className="text-xs font-semibold text-emerald-300">
                         {app.active_session_count}
                       </div>
                       <div className="text-[10px] text-slate-500">Online</div>
@@ -493,7 +493,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                   <div className="mt-3.5 flex items-center justify-between text-[11px] text-slate-500">
                     <span>Created {formatDate(app.created_at)}</span>
                     <div className="flex items-center gap-2">
-                      <span className="text-violet-600 opacity-0 transition group-hover:opacity-100">
+                      <span className="text-violet-300 opacity-0 transition group-hover:opacity-100">
                         Manage →
                       </span>
                       <button
@@ -502,7 +502,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                           event.stopPropagation();
                           void handleDelete(app);
                         }}
-                        className="rounded-lg p-1 text-slate-500 transition hover:bg-red-500/10 hover:text-red-600"
+                        className="rounded-lg p-1 text-slate-500 transition hover:bg-red-500/10 hover:text-red-300"
                         title="Delete application"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -519,25 +519,25 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
       {selected && (
         <div className="space-y-4">
           <div className="glass rounded-2xl p-6">
-            <div className="flex flex-col gap-4 border-b border-slate-200 pb-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-col gap-4 border-b border-white/8 pb-4 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h3 className="text-lg font-semibold text-slate-900">{selected.name}</h3>
-                  <span className="rounded-full border border-violet-500/30 bg-violet-500/15 px-2.5 py-0.5 font-mono text-xs text-violet-700">
+                  <h3 className="text-lg font-semibold text-white">{selected.name}</h3>
+                  <span className="rounded-full border border-violet-500/30 bg-violet-500/15 px-2.5 py-0.5 font-mono text-xs text-violet-200">
                     v{selected.version}
                   </span>
                   <span
                     className={cn(
                       "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
                       selected.is_active
-                        ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-600"
-                        : "border-red-500/30 bg-red-500/12 text-red-600",
+                        ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
+                        : "border-red-500/30 bg-red-500/12 text-red-300",
                     )}
                   >
                     {selected.is_active ? "Active" : "Paused / Kill-Switched"}
                   </span>
                 </div>
-                <p className="mt-1 font-mono text-xs text-slate-500">{selected.app_id}</p>
+                <p className="mt-1 font-mono text-xs text-slate-400">{selected.app_id}</p>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
@@ -559,8 +559,8 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition",
                         subTab === item.id
-                          ? "border-violet-500/45 bg-violet-500/18 text-slate-900"
-                          : "border-slate-200 bg-white/70 text-slate-500 hover:text-slate-800",
+                          ? "border-violet-500/45 bg-violet-500/18 text-white"
+                          : "border-white/8 bg-white/[0.02] text-slate-400 hover:text-slate-200",
                       )}
                     >
                       <Icon className="h-3.5 w-3.5" />
@@ -573,13 +573,13 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
 
             {subTab === "settings" && (
               <form onSubmit={handleSaveSettings} className="mt-5 space-y-5">
-                <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4 text-xs text-slate-700">
+                <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4 text-xs text-slate-300">
                   <div className="flex items-start gap-2.5">
-                    <Lock className="mt-0.5 h-4 w-4 shrink-0 text-violet-600" />
+                    <Lock className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" />
                     <div>
-                      <strong className="text-slate-900">VPS-Style Version Kill Switch:</strong> When you
-                      change the version below (for example <code className="text-violet-600">1.0.0</code> →{" "}
-                      <code className="text-violet-600">1.0.1</code>) with{" "}
+                      <strong className="text-white">VPS-Style Version Kill Switch:</strong> When you
+                      change the version below (for example <code className="text-violet-300">1.0.0</code> →{" "}
+                      <code className="text-violet-300">1.0.1</code>) with{" "}
                       <strong>Enforce Version</strong> enabled, every older <code>.exe</code> fails
                       login AND terminates on its next main-page heartbeat scan (every{" "}
                       {editHeartbeat}s).
@@ -589,7 +589,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
 
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-slate-300">
                       Application Name
                     </label>
                     <input
@@ -600,7 +600,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-slate-300">
                       Active Version (Required by .exe)
                     </label>
                     <input
@@ -612,7 +612,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-slate-300">
                       Main-Page Scan Interval (seconds)
                     </label>
                     <input
@@ -625,7 +625,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                     />
                   </div>
                   <div className="md:col-span-2">
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-slate-300">
                       Update Download URL (optional — shown when outdated)
                     </label>
                     <input
@@ -636,7 +636,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs text-slate-800">
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs text-slate-200">
                       <span>Enforce Version</span>
                       <input
                         type="checkbox"
@@ -645,7 +645,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                         className="h-4 w-4 accent-violet-500"
                       />
                     </label>
-                    <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs text-slate-800">
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs text-slate-200">
                       <span>App Active</span>
                       <input
                         type="checkbox"
@@ -677,8 +677,8 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
             {subTab === "keys" && (
               <div className="mt-5 space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-xs text-slate-500">
-                    Keys scoped to <strong className="text-slate-800">{selected.name}</strong>. Use
+                  <p className="text-xs text-slate-400">
+                    Keys scoped to <strong className="text-slate-200">{selected.name}</strong>. Use
                     the reset button to unbind HWID and kick old sessions.
                   </p>
                   <div className="relative w-full sm:w-64">
@@ -692,7 +692,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                   </div>
                 </div>
                 {keysLoading ? (
-                  <div className="flex items-center gap-2 text-sm text-slate-500">
+                  <div className="flex items-center gap-2 text-sm text-slate-400">
                     <Loader2 className="h-4 w-4 animate-spin" /> Loading keys...
                   </div>
                 ) : (
@@ -707,11 +707,11 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
 
             {subTab === "variables" && (
               <div className="mt-5 space-y-5">
-                <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 text-xs text-slate-700">
+                <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 text-xs text-slate-300">
                   <div className="flex items-start gap-2.5">
-                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
                     <div>
-                      <strong className="text-slate-900">Anti-Page-Removal Protection:</strong> Store
+                      <strong className="text-white">Anti-Page-Removal Protection:</strong> Store
                       critical config, feature flags, or offsets here. They are sent{" "}
                       <strong>only</strong> after a valid server login and heartbeat. If someone
                       removes the login page and opens the main page directly, the main page has no
@@ -738,7 +738,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                     required
                   />
                   <div className="flex gap-2">
-                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-100 px-3 text-xs text-slate-700">
+                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-3 text-xs text-slate-300">
                       <input
                         type="checkbox"
                         checked={varSecret}
@@ -759,18 +759,18 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                 </form>
 
                 {varsLoading ? (
-                  <div className="flex items-center gap-2 text-sm text-slate-500">
+                  <div className="flex items-center gap-2 text-sm text-slate-400">
                     <Loader2 className="h-4 w-4 animate-spin" /> Loading variables...
                   </div>
                 ) : variables.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-500">
+                  <div className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-xs text-slate-500">
                     No server variables configured yet.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-100">
+                  <div className="overflow-x-auto rounded-xl border border-white/8 bg-black/25">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-slate-200 text-[10px] uppercase tracking-widest text-slate-500">
+                        <tr className="border-b border-white/8 text-[10px] uppercase tracking-widest text-slate-400">
                           <th className="px-4 py-3">Key</th>
                           <th className="px-4 py-3">Value</th>
                           <th className="px-4 py-3">Updated</th>
@@ -779,17 +779,17 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                       </thead>
                       <tbody>
                         {variables.map((item) => (
-                          <tr key={item.id} className="border-b border-slate-200 last:border-0">
-                            <td className="px-4 py-3 font-mono text-violet-700">{item.key}</td>
-                            <td className="px-4 py-3 font-mono text-slate-700">
+                          <tr key={item.id} className="border-b border-white/5 last:border-0">
+                            <td className="px-4 py-3 font-mono text-violet-200">{item.key}</td>
+                            <td className="px-4 py-3 font-mono text-slate-300">
                               {item.is_secret ? "••••••••••••" : item.value}
                             </td>
-                            <td className="px-4 py-3 text-slate-500">{formatDate(item.updated_at)}</td>
+                            <td className="px-4 py-3 text-slate-400">{formatDate(item.updated_at)}</td>
                             <td className="px-4 py-3 text-right">
                               <button
                                 type="button"
                                 onClick={() => void handleDeleteVariable(item.key)}
-                                className="rounded-lg p-1.5 text-slate-500 hover:bg-red-500/10 hover:text-red-600"
+                                className="rounded-lg p-1.5 text-slate-400 hover:bg-red-500/10 hover:text-red-300"
                                 title="Delete variable"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -807,7 +807,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
             {subTab === "sessions" && (
               <div className="mt-5 space-y-4">
                 <div className="flex items-center justify-between">
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-400">
                     Monitor active client sessions and revoke access in real time.
                   </p>
                   <button
@@ -819,18 +819,18 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                   </button>
                 </div>
                 {sessionsLoading ? (
-                  <div className="flex items-center gap-2 text-sm text-slate-500">
+                  <div className="flex items-center gap-2 text-sm text-slate-400">
                     <Loader2 className="h-4 w-4 animate-spin" /> Loading sessions...
                   </div>
                 ) : sessions.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-500">
+                  <div className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-xs text-slate-500">
                     No client sessions recorded yet.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-100">
+                  <div className="overflow-x-auto rounded-xl border border-white/8 bg-black/25">
                     <table className="w-full min-w-[760px] text-left text-xs">
                       <thead>
-                        <tr className="border-b border-slate-200 text-[10px] uppercase tracking-widest text-slate-500">
+                        <tr className="border-b border-white/8 text-[10px] uppercase tracking-widest text-slate-400">
                           <th className="px-4 py-3">Key</th>
                           <th className="px-4 py-3">Device ID</th>
                           <th className="px-4 py-3">Client Version</th>
@@ -841,10 +841,10 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                       </thead>
                       <tbody>
                         {sessions.map((s) => (
-                          <tr key={s.id} className="border-b border-slate-200 last:border-0">
-                            <td className="px-4 py-3 font-mono text-slate-800">{s.key_string ?? "—"}</td>
-                            <td className="px-4 py-3 font-mono text-slate-700">{s.device_id}</td>
-                            <td className="px-4 py-3 font-mono text-slate-700">
+                          <tr key={s.id} className="border-b border-white/5 last:border-0">
+                            <td className="px-4 py-3 font-mono text-slate-200">{s.key_string ?? "—"}</td>
+                            <td className="px-4 py-3 font-mono text-slate-300">{s.device_id}</td>
+                            <td className="px-4 py-3 font-mono text-slate-300">
                               {s.app_version ? `v${s.app_version}` : "—"}
                             </td>
                             <td className="px-4 py-3">
@@ -852,14 +852,14 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                                 className={cn(
                                   "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase",
                                   s.status === "active"
-                                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
-                                    : "border-red-500/30 bg-red-500/10 text-red-600",
+                                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                                    : "border-red-500/30 bg-red-500/10 text-red-300",
                                 )}
                               >
                                 {s.status}
                               </span>
                             </td>
-                            <td className="px-4 py-3 text-slate-500">
+                            <td className="px-4 py-3 text-slate-400">
                               {s.last_heartbeat_at
                                 ? formatDate(s.last_heartbeat_at)
                                 : formatDate(s.last_seen_at)}
@@ -869,7 +869,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                                 <button
                                   type="button"
                                   onClick={() => void handleRevokeSession(s.id)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-[11px] text-red-600 transition hover:bg-red-500/20"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-[11px] text-red-300 transition hover:bg-red-500/20"
                                 >
                                   <UserX className="h-3 w-3" /> Kick
                                 </button>

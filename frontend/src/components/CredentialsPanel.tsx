@@ -81,7 +81,7 @@ export function CredentialsPanel({ applicationId }: Props) {
   if (loading) {
     return (
       <div className="glass rounded-2xl p-6">
-        <div className="flex items-center gap-2 text-sm text-slate-500">
+        <div className="flex items-center gap-2 text-sm text-slate-400">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading credentials...
         </div>
       </div>
@@ -91,7 +91,7 @@ export function CredentialsPanel({ applicationId }: Props) {
   if (error) {
     return (
       <div className="glass rounded-2xl p-6">
-        <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-600">
+        <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-300">
           {error}
         </div>
       </div>
@@ -104,15 +104,15 @@ export function CredentialsPanel({ applicationId }: Props) {
     <div className="glass animate-fade-in rounded-2xl p-6">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+          <h3 className="flex items-center gap-2 text-base font-semibold text-white">
+            <ShieldCheck className="h-4 w-4 text-emerald-400" />
             Application Credentials & Anti-Bypass Keys
           </h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Embed <code className="text-violet-600">APP_ID</code>,{" "}
-            <code className="text-violet-600">SIGNING_PUBLIC_KEY</code>, and{" "}
-            <code className="text-violet-600">REQUIRED_VERSION</code> in your client. Keep{" "}
-            <code className="text-amber-600">APP_SECRET</code> private on servers only.
+          <p className="mt-1 text-xs text-slate-400">
+            Embed <code className="text-violet-300">APP_ID</code>,{" "}
+            <code className="text-violet-300">SIGNING_PUBLIC_KEY</code>, and{" "}
+            <code className="text-violet-300">REQUIRED_VERSION</code> in your client. Keep{" "}
+            <code className="text-amber-300">APP_SECRET</code> private on servers only.
           </p>
         </div>
         <button
@@ -132,9 +132,9 @@ export function CredentialsPanel({ applicationId }: Props) {
           const visible = Boolean(revealed[field.key]);
           const display = isSecret && !visible ? maskValue(raw) : raw || "—";
           return (
-            <div key={field.key} className="rounded-xl border border-slate-200 bg-slate-100 p-4">
+            <div key={field.key} className="rounded-xl border border-white/8 bg-black/25 p-4">
               <div className="mb-1.5 flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold tracking-wider text-slate-700">
+                <span className="text-[11px] font-semibold tracking-wider text-slate-300">
                   {field.label}
                 </span>
                 <div className="flex items-center gap-2">
@@ -142,7 +142,7 @@ export function CredentialsPanel({ applicationId }: Props) {
                     <button
                       type="button"
                       onClick={() => setRevealed((current) => ({ ...current, [field.key]: !visible }))}
-                      className="inline-flex items-center gap-1 text-[11px] text-slate-500 transition hover:text-slate-800"
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-400 transition hover:text-slate-200"
                     >
                       {visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                       {visible ? "Hide" : "Show"}
@@ -151,14 +151,14 @@ export function CredentialsPanel({ applicationId }: Props) {
                   <button
                     type="button"
                     onClick={() => void handleCopySingle(field.label, raw)}
-                    className="rounded p-1 text-slate-500 transition hover:bg-slate-100 hover:text-violet-600"
+                    className="rounded p-1 text-slate-500 transition hover:bg-white/5 hover:text-violet-300"
                     title={`Copy ${field.label}`}
                   >
                     <Copy className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
-              <div className="break-all font-mono text-xs leading-relaxed text-slate-800">{display}</div>
+              <div className="break-all font-mono text-xs leading-relaxed text-slate-200">{display}</div>
               <div className="mt-2 text-[10px] text-slate-500">{field.hint}</div>
             </div>
           );
