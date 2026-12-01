@@ -217,9 +217,16 @@ pre,
   /* ── Typography helpers ───────────────────────────────────── */
   .text-gradient {
     background: linear-gradient(100deg, #f5f3ff 0%, #c4b5fd 35%, #818cf8 65%, #67e8f9 100%);
+    background-size: 220% auto;
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
+    animation: gradientShift 6s ease-in-out infinite;
+  }
+
+  @keyframes gradientShift {
+    0%, 100% { background-position: 0% center; }
+    50% { background-position: 100% center; }
   }
 
   /* ── Stat / feature cards ─────────────────────────────────── */
@@ -364,6 +371,33 @@ pre,
 
   .animate-fade-in-up:nth-child(2) { animation-delay: 60ms; }
   .animate-fade-in-up:nth-child(3) { animation-delay: 120ms; }
+
+  .animate-slide-down {
+    animation: slideDown 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-slide-in-right {
+    animation: slideInRight 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-pop-in {
+    animation: popIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(28px) scale(0.97); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes popIn {
+  from { opacity: 0; transform: scale(0.94); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 @keyframes fadeIn {

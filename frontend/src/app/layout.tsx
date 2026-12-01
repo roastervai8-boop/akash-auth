@@ -11,7 +11,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body className="min-h-screen antialiased">
-        <header className="sticky top-0 z-30 border-b border-white/8 bg-[#05060d]/75 backdrop-blur-2xl">
+        <header className="animate-slide-down sticky top-0 z-30 border-b border-white/8 bg-[#05060d]/75 backdrop-blur-2xl">
           {/* gradient hairline under the header */}
           <div className="hairline absolute inset-x-0 bottom-0" aria-hidden="true" />
           <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">

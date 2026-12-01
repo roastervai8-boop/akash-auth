@@ -23,6 +23,7 @@ import { ApplicationsPanel } from "@/components/ApplicationsPanel";
 import { KeysPanel } from "@/components/KeysPanel";
 import { SdkQuickstartPanel } from "@/components/SdkQuickstartPanel";
 import { AuditLogsPanel } from "@/components/AuditLogsPanel";
+import { CountUp } from "@/components/CountUp";
 import { cn } from "@/lib/utils";
 
 type Tab = "applications" | "keys" | "sdk" | "audit";
@@ -126,10 +127,15 @@ function Dashboard() {
               <div
                 key={tile.key}
                 className={cn(
-                  "glass-subtle stat-card rounded-xl px-4 py-3",
+                  "glass-subtle stat-card animate-fade-in-up rounded-xl px-4 py-3",
                   tile.key === "lock" && "col-span-2 sm:col-span-1",
                 )}
-                style={{ "--stat-glow": tile.glow } as React.CSSProperties}
+                style={
+                  {
+                    "--stat-glow": tile.glow,
+                    animationDelay: `${index * 70}ms`,
+                  } as React.CSSProperties
+                }
               >
                 <div className="relative z-10">
                   <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-slate-500">
@@ -146,7 +152,11 @@ function Dashboard() {
                     {tile.label}
                   </div>
                   <div className={cn("mt-1 text-xl font-bold tracking-tight", tile.valueClass)}>
-                    {statValues[tile.key]}
+                    {typeof statValues[tile.key] === "number" ? (
+                      <CountUp value={statValues[tile.key] as number} />
+                    ) : (
+                      statValues[tile.key]
+                    )}
                   </div>
                 </div>
               </div>
@@ -157,7 +167,8 @@ function Dashboard() {
 
       {/* ── Segmented tabs ───────────────────────────────────── */}
       <nav
-        className="glass-subtle mt-9 inline-flex flex-wrap gap-1 rounded-xl p-1.5"
+        className="glass-subtle mt-9 inline-flex animate-fade-in-up flex-wrap gap-1 rounded-xl p-1.5"
+        style={{ animationDelay: "340ms" }}
         aria-label="Main navigation"
       >
         {TABS.map((item) => {
@@ -181,7 +192,7 @@ function Dashboard() {
         })}
       </nav>
 
-      <div className="mt-7">
+      <div key={tab} className="mt-7 animate-fade-in-up">
         {tab === "applications" && (
           <ApplicationsPanel onStatsChanged={() => void refreshStats()} />
         )}
@@ -191,7 +202,7 @@ function Dashboard() {
       </div>
 
       {/* ── Protocol manifest ────────────────────────────────── */}
-      <div className="glass card-hover mt-10 overflow-hidden rounded-2xl">
+      <div className="glass card-hover mt-10 animate-fade-in-up overflow-hidden rounded-2xl" style={{ animationDelay: "420ms" }}>
         <button
           type="button"
           onClick={() => setProtocolOpen((current) => !current)}

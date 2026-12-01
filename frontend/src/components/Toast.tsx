@@ -52,7 +52,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <div
             key={item.id}
             className={cn(
-              "glass pointer-events-auto flex items-center gap-3 rounded-xl px-4 py-3 shadow-2xl",
+              "glass pointer-events-auto flex animate-slide-in-right items-center gap-3 rounded-xl px-4 py-3 shadow-2xl",
               item.kind === "success" ? "border-emerald-500/30" : "border-red-500/30",
             )}
           >

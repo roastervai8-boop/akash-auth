@@ -68,35 +68,50 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
 
         <div className="grid w-full items-center gap-10 lg:grid-cols-2">
           <div className="hidden space-y-7 lg:block">
-            <div className="badge-pulse inline-flex items-center gap-2 rounded-full border border-violet-500/35 bg-violet-500/10 py-1 pl-7 pr-3.5 text-xs font-medium text-violet-200">
+            <div className="badge-pulse animate-fade-in-up inline-flex items-center gap-2 rounded-full border border-violet-500/35 bg-violet-500/10 py-1 pl-7 pr-3.5 text-xs font-medium text-violet-200">
               <ShieldCheck className="h-3.5 w-3.5" /> AKASH AUTH · VPS Security Console
             </div>
-            <h1 className="text-4xl font-bold leading-[1.12] tracking-tight text-white xl:text-5xl">
+            <h1
+              className="animate-fade-in-up text-4xl font-bold leading-[1.12] tracking-tight text-white xl:text-5xl"
+              style={{ animationDelay: "90ms" }}
+            >
               Server-authoritative licensing
               <br />
               <span className="text-gradient">built to stop tampering.</span>
             </h1>
-            <p className="max-w-md text-sm leading-relaxed text-slate-400">
+            <p
+              className="max-w-md animate-fade-in-up text-sm leading-relaxed text-slate-400"
+              style={{ animationDelay: "180ms" }}
+            >
               Control every desktop &amp; mobile build from one command center — instant version
               kill-switches, Ed25519 challenge proofs, server-gated variables, and unlimited or
               HWID-locked keys.
             </p>
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="glass-subtle stat-card rounded-xl p-4" style={{ "--stat-glow": "rgba(139, 92, 246, 0.3)" } as React.CSSProperties}>
+              <div
+                className="glass-subtle stat-card animate-fade-in-up rounded-xl p-4"
+                style={{ "--stat-glow": "rgba(139, 92, 246, 0.3)", animationDelay: "260ms" } as React.CSSProperties}
+              >
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-violet-500/25 bg-violet-500/15">
                   <Lock className="h-4 w-4 text-violet-300" />
                 </div>
                 <div className="mt-2.5 text-xs font-semibold text-white">Version Lock</div>
                 <div className="mt-0.5 text-[11px] text-slate-400">Block old builds instantly</div>
               </div>
-              <div className="glass-subtle stat-card rounded-xl p-4" style={{ "--stat-glow": "rgba(52, 211, 153, 0.28)" } as React.CSSProperties}>
+              <div
+                className="glass-subtle stat-card animate-fade-in-up rounded-xl p-4"
+                style={{ "--stat-glow": "rgba(52, 211, 153, 0.28)", animationDelay: "330ms" } as React.CSSProperties}
+              >
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/25 bg-emerald-500/15">
                   <Activity className="h-4 w-4 text-emerald-300" />
                 </div>
                 <div className="mt-2.5 text-xs font-semibold text-white">Live Scan</div>
                 <div className="mt-0.5 text-[11px] text-slate-400">Continuous heartbeat guard</div>
               </div>
-              <div className="glass-subtle stat-card rounded-xl p-4" style={{ "--stat-glow": "rgba(34, 211, 238, 0.28)" } as React.CSSProperties}>
+              <div
+                className="glass-subtle stat-card animate-fade-in-up rounded-xl p-4"
+                style={{ "--stat-glow": "rgba(34, 211, 238, 0.28)", animationDelay: "400ms" } as React.CSSProperties}
+              >
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-500/25 bg-cyan-500/15">
                   <InfinityIcon className="h-4 w-4 text-cyan-300" />
                 </div>
