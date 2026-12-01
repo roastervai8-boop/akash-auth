@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.antitamper import consume_nonce, nonce_seen
 from app.db import get_db
 from app.models import Session, SessionStatus
 from app.schemas import (
@@ -62,6 +63,14 @@ REASON_DESCRIPTIONS = {
     "KEY_NOW_INVALID": "The key behind this session is no longer valid.",
     "DEVICE_MISMATCH": "The device does not match the session.",
     "APPLICATION_NOT_FOUND": "Application not found.",
+    "NONCE_REQUIRED": (
+        "client_nonce is required on login and heartbeat. Send at least6 random characters, "
+        "fresh for every request."
+    ),
+    "NONCE_REUSED": (
+        "client_nonce was already used by a successful request. Nonces are single-use; "
+        "generate a fresh random nonce per call. Captured requests cannot be replayed."
+    ),
 }
 
 
@@ -192,6 +201,14 @@ async def license_status(
 async def user_login(
     payload: UserAuthRequest, db: AsyncSession = Depends(get_db)
 ) -> UserAuthResponse:
+    # Anti-replay gate: nonce is mandatory and single-use per app. Checked
+    # before any database work so captured login requests die here.
+    nonce = (payload.client_nonce or "").strip()
+    if len(nonce) < 6:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="NONCE_REQUIRED")
+    login_scope = f"login|{payload.app_id}"
+    if nonce_seen(login_scope, nonce):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="NONCE_REUSED")
     result = await validate_license(
         db,
         app_id=payload.app_id,
@@ -226,9 +243,10 @@ async def user_login(
     db.add(session)
     variables = await get_app_variables_dict(db, result.application.id)
     await db.commit()
+    # Session persisted -> this nonce is now spent. Replays get 409 NONCE_REUSED.
+    consume_nonce(login_scope, nonce)
 
     server_time = int(now.timestamp())
-    nonce = (payload.client_nonce or "").strip()
     message = build_auth_signature_message(
         app_id=result.application.app_id,
         app_version=result.application.version,
@@ -260,6 +278,22 @@ async def user_login(
 async def validate_auth_session(
     payload: SessionValidateRequest, db: AsyncSession = Depends(get_db)
 ) -> SessionValidateResponse:
+    # Optional anti-replay: when a nonce is supplied it must be fresh.
+    nonce = (payload.client_nonce or "").strip()
+    val_scope = f"val|{hash_token(payload.session_token)[:24]}"
+    if len(nonce) >= 6 and nonce_seen(val_scope, nonce):
+        return SessionValidateResponse(
+            valid=False,
+            application_id=None,
+            app_id=None,
+            license_key_id=None,
+            device_id=None,
+            expires_at=None,
+            app_version=None,
+            required_version=None,
+            update_url=None,
+            reason="NONCE_REUSED",
+        )
     result = await validate_session(
         db,
         payload.session_token,
@@ -286,7 +320,8 @@ async def validate_auth_session(
         )
 
     server_time = int(utcnow().timestamp())
-    nonce = (payload.client_nonce or "").strip()
+    if len(nonce) >= 6:
+        consume_nonce(val_scope, nonce)
     message = build_auth_signature_message(
         app_id=app.app_id,
         app_version=app.version,
@@ -320,6 +355,14 @@ async def heartbeat_scan(
     """Continuous main-page verification scan with Ed25519 signed challenge-response."""
     now = utcnow()
     server_time = int(now.timestamp())
+    # Anti-replay gate: mandatory single-use nonce scoped to this session, so a
+    # captured heartbeat frame cannot be replayed to keep a dead build alive.
+    nonce = (payload.client_nonce or "").strip()
+    if len(nonce) < 6:
+        return HeartbeatResponse(valid=False, reason="NONCE_REQUIRED", server_time=server_time)
+    hb_scope = f"hb|{hash_token(payload.session_token)[:24]}"
+    if nonce_seen(hb_scope, nonce):
+        return HeartbeatResponse(valid=False, reason="NONCE_REUSED", server_time=server_time)
     app = await find_application(db, payload.app_id)
     if app is None:
         return HeartbeatResponse(valid=False, reason="INVALID_APP", server_time=server_time)
@@ -359,7 +402,8 @@ async def heartbeat_scan(
         )
 
     variables = await get_app_variables_dict(db, app.id)
-    nonce = (payload.client_nonce or "").strip()
+    # All checks passed -> spend the nonce so the same frame cannot be replayed.
+    consume_nonce(hb_scope, nonce)
     message = build_auth_signature_message(
         app_id=app.app_id,
         app_version=app.version,
@@ -391,6 +435,18 @@ async def heartbeat_scan(
 async def validate_device(
     payload: DeviceValidateRequest, db: AsyncSession = Depends(get_db)
 ) -> DeviceValidateResponse:
+    # Optional anti-replay: when a nonce is supplied it must be fresh.
+    nonce = (payload.client_nonce or "").strip()
+    dev_scope = f"dev|{hash_token(payload.session_token)[:24]}"
+    if len(nonce) >= 6 and nonce_seen(dev_scope, nonce):
+        return DeviceValidateResponse(
+            valid=False,
+            application_id=None,
+            device_id=None,
+            required_version=None,
+            update_url=None,
+            reason="NONCE_REUSED",
+        )
     session_result = await validate_session(
         db,
         payload.session_token,
@@ -411,6 +467,8 @@ async def validate_device(
             update_url=app.update_url if app else None,
             reason=session_result.reason,
         )
+    if len(nonce) >= 6:
+        consume_nonce(dev_scope, nonce)
     return DeviceValidateResponse(
         valid=True,
         application_id=str(session.application_id),
@@ -424,21 +482,55 @@ async def validate_device(
 INTEGRATION_MANIFEST = {
     "protocol": "akash-auth/v1",
     "name": "AKASH AUTH Universal License Authentication Protocol",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": (
         "Machine-readable integration contract for AI coding agents and SDK authors. "
         "AKASH AUTH enforces license, device binding, application version, Ed25519 signed "
-        "challenge-response proofs, server-gated variables, and continuous main-page heartbeat scans."
+        "challenge-response proofs, server-gated variables, continuous main-page heartbeat scans, "
+        "single-use client nonces against request replay, admin login lockout, and "
+        "immediate access-token revocation on logout."
     ),
     "critical_instructions_for_ai_agents": [
         "Credentials identify the application. They do not magically modify source code.",
         "Never embed APP_SECRET in client-side, mobile, or desktop binaries. Embed APP_ID and SIGNING_PUBLIC_KEY in clients.",
         "All license and version decisions must be made by the AKASH AUTH server, never by the client.",
-        "Always send app_version and a fresh random client_nonce on login and heartbeat calls.",
+        "Always send app_version and a fresh random client_nonce on login and heartbeat calls. "
+        "client_nonce is MANDATORY (min6 chars) and SINGLE-USE: reusing a nonce that already "
+        "succeeded returns HTTP409 NONCE_REUSED on login or valid=false reason=NONCE_REUSED on "
+        "heartbeat. Generate a new random nonce for every request; never hardcode or cache one.",
         "Verify the Ed25519 signature returned by /api/sdk/auth/login and /api/sdk/auth/heartbeat using SIGNING_PUBLIC_KEY over: app_id|app_version|session_token|device_id|nonce|server_time|status.",
         "Never open the main page without a verified session_token and valid Ed25519 signature; load main-page runtime config from server variables returned by login/heartbeat.",
-        "Run a continuous background scan on the main page calling /api/sdk/auth/heartbeat every heartbeat_interval_sec seconds. Terminate/lock the app immediately if valid is false (including OUTDATED_VERSION), network fails, or signature fails.",
+        "Run a continuous background scan on the main page calling /api/sdk/auth/heartbeat every heartbeat_interval_sec seconds. Terminate/lock the app immediately if valid is false (including OUTDATED_VERSION, NONCE_REQUIRED, NONCE_REUSED), network fails, or signature fails.",
+        "Do not build your own token storage or session minting: sessions exist only as server responses to nonce-fresh logins, and replaying traffic produces no session.",
     ],
+    "anti_tamper": {
+        "nonce_policy": (
+            "client_nonce is required (>=6 chars) and single-use on /api/sdk/auth/login and "
+            "/api/sdk/auth/heartbeat. Replay window is15 minutes, scoped per app (login) or per "
+            "session (heartbeat). Replays: HTTP409 NONCE_REUSED on login, "
+            "valid=false reason=NONCE_REUSED on heartbeat. Missing/short nonce: HTTP400 "
+            "NONCE_REQUIRED on login, valid=false reason=NONCE_REQUIRED on heartbeat. "
+            "/api/sdk/auth/validate and /api/sdk/devices/validate accept an optional nonce and "
+            "reject reuse with valid=false reason=NONCE_REUSED. Nonces are only spent on "
+            "successful responses, so retrying a failed request with the same nonce is safe."
+        ),
+        "admin_lockout": (
+            "Failed admin logins are counted per email+IP over a15-minute window:5 failures -> "
+            "60s lock,8 ->5min,12 ->30min. Locked attempts get HTTP429 with a Retry-After header "
+            "before any password check runs. A successful login clears the counter."
+        ),
+        "token_revocation": (
+            "Access tokens carry a jti claim. POST /api/auth/logout revokes it immediately and "
+            "every admin endpoint then returns HTTP401 detail=Token revoked until the token's "
+            "natural exp. Logout also writes an admin.logout audit row."
+        ),
+        "response_signing": (
+            "Ed25519 challenge-response on login, session validate, and heartbeat. Each signed "
+            "message binds app_id|app_version|session_token|device_id|nonce|server_time|status, "
+            "so a fake server cannot forge proofs and captured proofs cannot be replayed against "
+            "a client that checks freshness of server_time and its own nonce."
+        ),
+    },
     "credentials": {
         "APP_ID": "Public application identifier (app_ + 24 hex chars). Safe to ship in clients.",
         "APP_SECRET": "Server-side secret derived from a server master key. Optional in SDK requests; send it only from trusted server code. Never ship in client binaries.",

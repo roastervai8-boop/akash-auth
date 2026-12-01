@@ -260,6 +260,7 @@ class DeviceValidateRequest(BaseModel):
     device_id: str = Field(min_length=1, max_length=255)
     platform: str | None = Field(default=None, max_length=64)
     app_version: str | None = Field(default=None, max_length=64)
+    client_nonce: str | None = Field(default=None, max_length=128)
 
 
 class DeviceValidateResponse(BaseModel):

@@ -74,6 +74,7 @@ async def test_full_authentication_flow(client: AsyncClient) -> None:
             "device_id": "device-1",
             "platform": "python",
             "app_version": "1.0.0",
+            "client_nonce": "boot-login-1",
         },
     )
     assert auth.status_code == 200, auth.text

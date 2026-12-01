@@ -13,6 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from app.db import Base, get_session_factory, init_engine
 from app.main import app
 from app.models import Admin
+from app.antitamper import reset_antitamper
 from app.rate_limit import reset_rate_limits
 from app.security import hash_password
 
@@ -23,6 +24,7 @@ async def client():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     reset_rate_limits()
+    reset_antitamper()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as test_client:
         yield test_client
     async with engine.begin() as conn:

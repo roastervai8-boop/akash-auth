@@ -243,6 +243,27 @@ export function SdkQuickstartPanel() {
             </div>
           </div>
 
+          {/* Anti-Crack Shield strip: live server-side guard status */}
+          <div className="flex animate-fade-in-up flex-wrap items-center gap-2 rounded-xl border border-violet-500/25 bg-violet-500/[0.06] px-4 py-3" style={{ animationDelay: "120ms" }}>
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-200">
+              <ShieldCheck className="h-4 w-4" /> Anti-Crack Shield
+            </span>
+            {[
+              { label: "Single-use nonces", detail: "replay → 409" },
+              { label: "Login lockout", detail: "5 fails → 60s+" },
+              { label: "Instant token revoke", detail: "logout → 401" },
+              { label: "Ed25519 signed", detail: "fake server blocked" },
+            ].map((item) => (
+              <span
+                key={item.label}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 text-[11px] text-slate-300"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                {item.label} <span className="text-slate-500">· {item.detail}</span>
+              </span>
+            ))}
+          </div>
+
           <div className="relative overflow-hidden rounded-xl border border-white/10 bg-[#05070e]">
             <div className="flex items-center justify-between border-b border-white/8 bg-white/[0.02] px-4 py-2.5">
               <span className="font-mono text-[11px] text-slate-400">

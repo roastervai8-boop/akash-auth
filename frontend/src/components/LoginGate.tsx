@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Activity, Infinity as InfinityIcon, Loader2, Lock, LogOut, Mail, ShieldCheck } from "lucide-react";
-import { clearToken, getToken, login, type ApiError } from "@/lib/api";
+import { clearToken, getToken, login, logoutSession, tokenExpiresAt, UNAUTHORIZED_EVENT, type ApiError } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 
 export function LoginGate({ children }: { children: React.ReactNode }) {
@@ -15,8 +15,23 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // A past-expiry JWT is dead weight: never open a session with it.
+    const expiresAt = tokenExpiresAt();
+    if (expiresAt !== null && expiresAt <= Date.now()) {
+      clearToken();
+    }
     setAuthenticated(Boolean(getToken()));
     setReady(true);
+    // Server-side revocation (logout elsewhere, revoked jti, expiry) closes
+    // the panel live instead of leaving a dead session on screen.
+    const onUnauthorized = () => {
+      setAuthenticated(false);
+      setEmail("");
+      setPassword("");
+      setError(null);
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, []);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -39,6 +54,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
   };
 
   const handleLogout = () => {
+    void logoutSession(); // revoke this token's jti on the server first
     clearToken();
     setAuthenticated(false);
     setEmail("");

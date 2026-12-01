@@ -134,6 +134,34 @@ export function clearToken(): void {
   window.localStorage.removeItem(TOKEN_KEY);
 }
 
+/** Window event fired when the server rejects the current session (401). */
+export const UNAUTHORIZED_EVENT = "akash:unauthorized";
+
+/** Best-effort server-side logout: revokes this token's jti immediately. */
+export async function logoutSession(): Promise<void> {
+  try {
+    await apiFetch<{ status: string }>("/api/auth/logout", { method: "POST" });
+  } catch {
+    // Server unreachable: the local token is cleared regardless.
+  }
+}
+
+/** Epoch milliseconds when the stored JWT expires, or null if undecodable. */
+export function tokenExpiresAt(): number | null {
+  if (typeof window === "undefined") return null;
+  const token = getToken();
+  if (!token) return null;
+  try {
+    const payloadPart = token.split(".")[1] ?? "";
+    const claims = JSON.parse(
+      atob(payloadPart.replace(/-/g, "+").replace(/_/g, "/")),
+    ) as { exp?: number };
+    return typeof claims.exp === "number" ? claims.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
@@ -163,6 +191,9 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (response.status === 401 && !path.startsWith("/api/auth/login")) {
     clearToken();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
   }
 
   if (!response.ok) {

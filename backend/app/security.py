@@ -44,6 +44,8 @@ def create_access_token(subject: str) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": subject,
+        # jti lets logout revoke this exact token before its natural expiry.
+        "jti": secrets.token_urlsafe(18),
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
         "iss": "akash-auth",
@@ -51,9 +53,10 @@ def create_access_token(subject: str) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
-def decode_access_token(token: str) -> str | None:
+def decode_access_token_full(token: str) -> dict | None:
+    """Validate an access token and return every claim, or None if invalid."""
     try:
-        payload = jwt.decode(
+        payload: dict = jwt.decode(
             token,
             settings.jwt_secret,
             algorithms=["HS256"],
@@ -61,7 +64,14 @@ def decode_access_token(token: str) -> str | None:
         )
     except JWTError:
         return None
-    subject = payload.get("sub")
+    return payload
+
+
+def decode_access_token(token: str) -> str | None:
+    claims = decode_access_token_full(token)
+    if claims is None:
+        return None
+    subject = claims.get("sub")
     return subject if isinstance(subject, str) else None
 
 

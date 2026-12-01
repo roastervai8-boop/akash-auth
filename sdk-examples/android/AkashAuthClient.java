@@ -9,6 +9,7 @@ import androidx.annotation.Nullable;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.MediaType;
@@ -150,6 +151,8 @@ public final class AkashAuthClient {
             if (appVersion != null) {
                 payload.put("app_version", appVersion);
             }
+            // Single-use anti-replay nonce: required by the server, fresh per login.
+            payload.put("client_nonce", UUID.randomUUID().toString());
             JSONObject json = post("/api/sdk/auth/login", payload);
             return new AuthResult(json);
         } catch (AuthException error) {
