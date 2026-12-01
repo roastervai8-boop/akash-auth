@@ -11,7 +11,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body className="min-h-screen antialiased">
-        <header className="sticky top-0 z-30 border-b border-white/8 bg-[#05060d]/75 backdrop-blur-2xl">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/80 backdrop-blur-2xl">
           {/* gradient hairline under the header */}
           <div className="hairline absolute inset-x-0 bottom-0" aria-hidden="true" />
           <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
@@ -21,8 +21,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
               </div>
               <div className="leading-tight">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold tracking-wide text-white">AKASH&nbsp;AUTH</span>
-                  <span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-widest text-violet-300">
+                  <span className="text-sm font-bold tracking-wide text-slate-900">AKASH&nbsp;AUTH</span>
+                  <span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-widest text-violet-600">
                     v2
                   </span>
                 </div>
@@ -35,15 +35,15 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           </div>
         </header>
         {children}
-        <footer className="relative border-t border-white/8 px-4 py-7 text-center">
+        <footer className="relative border-t border-slate-200 px-4 py-7 text-center">
           <div className="mx-auto flex max-w-7xl flex-col items-center gap-2">
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <span className="inline-block h-1.5 w-1.5 rounded-full bg-violet-400 shadow-[0_0_8px_rgba(139,92,246,0.8)]" />
-              <span className="font-medium tracking-wide text-slate-400">AKASH AUTH</span>
-              <span className="text-slate-700">·</span>
+              <span className="font-medium tracking-wide text-slate-500">AKASH AUTH</span>
+              <span className="text-slate-500">·</span>
               <span>Server-authoritative license &amp; version enforcement</span>
             </div>
-            <div className="text-[10px] uppercase tracking-[0.2em] text-slate-700">
+            <div className="text-[10px] uppercase tracking-[0.2em] text-slate-500">
               Ed25519 · HWID Binding · Version Kill-Switch
             </div>
           </div>

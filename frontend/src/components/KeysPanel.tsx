@@ -139,13 +139,13 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
       <div className="glass rounded-2xl p-6">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/25 to-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/25">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/25 to-cyan-500/20 text-cyan-700 ring-1 ring-cyan-500/25">
               <KeyRound className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-white">Generate License Key</h2>
-              <p className="text-xs text-slate-400">
-                Create single-device HWID keys or <strong className="text-cyan-300">∞ Unlimited</strong>{" "}
+              <h2 className="text-base font-semibold text-slate-900">Generate License Key</h2>
+              <p className="text-xs text-slate-500">
+                Create single-device HWID keys or <strong className="text-cyan-700">∞ Unlimited</strong>{" "}
                 multi-login keys usable across any number of PCs.
               </p>
             </div>
@@ -166,9 +166,9 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
                   "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition",
                   form.device_limit === preset.value
                     ? preset.value === 0
-                      ? "border-cyan-500/50 bg-cyan-500/18 text-cyan-200"
-                      : "border-violet-500/50 bg-violet-500/18 text-white"
-                    : "border-white/10 bg-white/[0.02] text-slate-400 hover:text-slate-200",
+                      ? "border-cyan-500/50 bg-cyan-500/18 text-cyan-700"
+                      : "border-violet-500/50 bg-violet-500/18 text-slate-900"
+                    : "border-slate-200 bg-white/70 text-slate-500 hover:text-slate-800",
                 )}
               >
                 {preset.value === 0 && <InfinityIcon className="h-3.5 w-3.5" />}
@@ -180,7 +180,7 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
 
         <form onSubmit={handleGenerate} className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
           <div className="xl:col-span-2">
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">Application</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">Application</label>
             <select
               className="input-field"
               value={form.application_id}
@@ -198,7 +198,7 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">Expiration</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">Expiration</label>
             <select
               className="input-field"
               value={form.duration}
@@ -217,7 +217,7 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">
               Device Limit (0 = ∞)
             </label>
             <input
@@ -232,7 +232,7 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
             />
           </div>
           <div className="xl:col-span-2">
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">Label & Action</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">Label & Action</label>
             <div className="flex gap-2">
               <input
                 className="input-field"
@@ -257,22 +257,22 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
       {newKey && (
         <div className="glass animate-fade-in flex flex-col gap-3 rounded-2xl border-emerald-500/35 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-emerald-300">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-emerald-600">
               New license key generated
               {newKey.unlimited && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/35 bg-cyan-500/15 px-2 py-0.5 text-[10px] text-cyan-200">
+                <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/35 bg-cyan-500/15 px-2 py-0.5 text-[10px] text-cyan-700">
                   <InfinityIcon className="h-3 w-3" /> Unlimited Logins
                 </span>
               )}
             </div>
-            <div className="mt-2 break-all font-mono text-base text-white">{newKey.key}</div>
+            <div className="mt-2 break-all font-mono text-base text-slate-900">{newKey.key}</div>
           </div>
           <button
             type="button"
             onClick={() => void handleCopyNewKey()}
             className="btn-secondary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm"
           >
-            {copiedKey ? <Check className="h-4 w-4 text-emerald-300" /> : <Copy className="h-4 w-4" />}
+            {copiedKey ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
             {copiedKey ? "Copied" : "Copy Key"}
           </button>
         </div>
@@ -281,14 +281,14 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
       <div className="glass rounded-2xl p-6">
         <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h3 className="text-base font-semibold text-white">
+            <h3 className="text-base font-semibold text-slate-900">
               License Keys{" "}
-              <span className="ml-1.5 rounded-full bg-white/8 px-2 py-0.5 text-xs font-normal text-slate-300">
+              <span className="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-700">
                 {visibleKeys.length}
               </span>
             </h3>
-            <p className="mt-1 text-xs text-slate-400">
-              Click the <InfinityIcon className="inline h-3.5 w-3.5 text-cyan-300" /> button on any
+            <p className="mt-1 text-xs text-slate-500">
+              Click the <InfinityIcon className="inline h-3.5 w-3.5 text-cyan-700" /> button on any
               key to toggle unlimited multi-device logins.
             </p>
           </div>
@@ -335,9 +335,9 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
                 "rounded-lg border px-3 py-1.5 text-xs font-medium transition",
                 statusFilter === item.id
                   ? item.id === "unlimited"
-                    ? "border-cyan-500/45 bg-cyan-500/15 text-cyan-200"
-                    : "border-violet-500/40 bg-violet-500/15 text-white"
-                  : "border-white/8 bg-white/[0.02] text-slate-400 hover:text-slate-200",
+                    ? "border-cyan-500/45 bg-cyan-500/15 text-cyan-700"
+                    : "border-violet-500/40 bg-violet-500/15 text-slate-900"
+                  : "border-slate-200 bg-white/70 text-slate-500 hover:text-slate-800",
               )}
             >
               {item.label}
@@ -346,7 +346,7 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
         </div>
 
         {loading ? (
-          <div className="flex items-center gap-2 py-8 text-sm text-slate-400">
+          <div className="flex items-center gap-2 py-8 text-sm text-slate-500">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading keys...
           </div>
         ) : (

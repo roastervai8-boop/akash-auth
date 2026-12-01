@@ -35,11 +35,11 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof LayoutGrid }> = [
 ];
 
 const STAT_TILES = [
-  { key: "apps", label: "Apps", valueClass: "text-white", glow: "rgba(139, 92, 246, 0.3)" },
-  { key: "keys", label: "Total Keys", valueClass: "text-white", glow: "rgba(99, 102, 241, 0.3)" },
-  { key: "unlimited", label: "Unlimited", valueClass: "text-cyan-300", glow: "rgba(34, 211, 238, 0.28)" },
-  { key: "online", label: "Online", valueClass: "text-emerald-300", glow: "rgba(52, 211, 153, 0.28)" },
-  { key: "lock", label: "Version Lock", valueClass: "text-violet-300", glow: "rgba(139, 92, 246, 0.3)" },
+  { key: "apps", label: "Apps", valueClass: "text-slate-900", glow: "rgba(139, 92, 246, 0.3)" },
+  { key: "keys", label: "Total Keys", valueClass: "text-slate-900", glow: "rgba(99, 102, 241, 0.3)" },
+  { key: "unlimited", label: "Unlimited", valueClass: "text-cyan-700", glow: "rgba(34, 211, 238, 0.28)" },
+  { key: "online", label: "Online", valueClass: "text-emerald-600", glow: "rgba(52, 211, 153, 0.28)" },
+  { key: "lock", label: "Version Lock", valueClass: "text-violet-600", glow: "rgba(139, 92, 246, 0.3)" },
 ] as const;
 
 function Dashboard() {
@@ -90,32 +90,32 @@ function Dashboard() {
                   <h1 className="text-gradient text-2xl font-extrabold tracking-tight sm:text-3xl">
                     AKASH AUTH
                   </h1>
-                  <span className="badge-pulse rounded-full border border-emerald-500/35 bg-emerald-500/10 py-0.5 pl-6 pr-2.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                  <span className="badge-pulse rounded-full border border-emerald-500/35 bg-emerald-500/10 py-0.5 pl-6 pr-2.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-600">
                     VPS Security v2
                   </span>
                 </div>
-                <p className="mt-1.5 max-w-xl text-sm text-slate-400">
+                <p className="mt-1.5 max-w-xl text-sm text-slate-500">
                   Server-authoritative licensing, live version kill-switches, and unlimited
                   multi-device keys.
                 </p>
               </div>
             </div>
 
-            <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2.5 text-xs text-slate-400">
+            <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2.5 text-xs text-slate-500">
               <span className="inline-flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5 text-violet-400" /> Ed25519 signed proofs
+                <Lock className="h-3.5 w-3.5 text-violet-600" /> Ed25519 signed proofs
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Activity className="h-3.5 w-3.5 text-emerald-400" /> Continuous main-page scan
+                <Activity className="h-3.5 w-3.5 text-emerald-600" /> Continuous main-page scan
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <InfinityIcon className="h-3.5 w-3.5 text-cyan-400" /> Unlimited key support
+                <InfinityIcon className="h-3.5 w-3.5 text-cyan-600" /> Unlimited key support
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Link2 className="h-3.5 w-3.5 text-blue-400" /> HWID binding
+                <Link2 className="h-3.5 w-3.5 text-blue-600" /> HWID binding
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Cpu className="h-3.5 w-3.5 text-indigo-400" /> AI-readable protocol
+                <Cpu className="h-3.5 w-3.5 text-indigo-600" /> AI-readable protocol
               </span>
             </div>
           </div>
@@ -136,11 +136,11 @@ function Dashboard() {
                     <Sparkles
                       className={cn(
                         "h-3 w-3",
-                        index === 0 && "text-violet-400",
-                        index === 1 && "text-indigo-400",
-                        index === 2 && "text-cyan-400",
-                        index === 3 && "text-emerald-400",
-                        index === 4 && "text-violet-400",
+                        index === 0 && "text-violet-600",
+                        index === 1 && "text-indigo-600",
+                        index === 2 && "text-cyan-600",
+                        index === 3 && "text-emerald-600",
+                        index === 4 && "text-violet-600",
                       )}
                     />
                     {tile.label}
@@ -170,11 +170,11 @@ function Dashboard() {
               onClick={() => setTab(item.id)}
               className={cn(
                 "tab-pill inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium",
-                active ? "tab-pill-active" : "text-slate-400",
+                active ? "tab-pill-active" : "text-slate-500",
               )}
               aria-current={active ? "page" : undefined}
             >
-              <Icon className={cn("h-4 w-4", active && "text-violet-200")} />
+              <Icon className={cn("h-4 w-4", active && "text-white")} />
               {item.label}
             </button>
           );
@@ -199,30 +199,30 @@ function Dashboard() {
         >
           <div className="flex items-center gap-3.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-violet-500/30 bg-violet-500/12">
-              <Terminal className="h-4 w-4 text-violet-300" />
+              <Terminal className="h-4 w-4 text-violet-600" />
             </div>
             <div>
-              <div className="text-sm font-semibold text-white">
+              <div className="text-sm font-semibold text-slate-900">
                 Protocol Manifest for AI Agents
               </div>
-              <div className="mt-0.5 font-mono text-xs text-slate-400">
+              <div className="mt-0.5 font-mono text-xs text-slate-500">
                 {BASE_URL}/api/integration/manifest
               </div>
             </div>
           </div>
-          <span className="tab-pill inline-flex items-center gap-1.5 border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300">
+          <span className="tab-pill inline-flex items-center gap-1.5 border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700">
             {protocolOpen ? "Hide" : "Read"}
           </span>
         </button>
         {protocolOpen && (
-          <div className="animate-fade-in border-t border-white/8 px-6 py-5 text-sm leading-relaxed text-slate-400">
+          <div className="animate-fade-in border-t border-slate-200 px-6 py-5 text-sm leading-relaxed text-slate-500">
             <p>
               Point your AI agent to{" "}
-              <code className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-xs text-violet-200">
+              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-violet-700">
                 {BASE_URL}/api/integration/manifest
               </code>{" "}
-              with your application&apos;s <code className="text-violet-200">APP_ID</code> and{" "}
-              <code className="text-violet-200">SIGNING_PUBLIC_KEY</code>.
+              with your application&apos;s <code className="text-violet-700">APP_ID</code> and{" "}
+              <code className="text-violet-700">SIGNING_PUBLIC_KEY</code>.
             </p>
             <a
               href={`${BASE_URL}/api/docs/integration.json`}

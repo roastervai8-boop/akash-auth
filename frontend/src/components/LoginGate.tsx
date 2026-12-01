@@ -53,7 +53,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
           <div className="logo-tile relative flex h-11 w-11 animate-pulse items-center justify-center rounded-xl">
             <ShieldCheck className="h-5 w-5 text-white" />
           </div>
-          <Loader2 className="h-5 w-5 animate-spin text-violet-400" />
+          <Loader2 className="h-5 w-5 animate-spin text-violet-600" />
         </div>
       </div>
     );
@@ -68,15 +68,15 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
 
         <div className="grid w-full items-center gap-10 lg:grid-cols-2">
           <div className="hidden space-y-7 lg:block">
-            <div className="badge-pulse inline-flex items-center gap-2 rounded-full border border-violet-500/35 bg-violet-500/10 py-1 pl-7 pr-3.5 text-xs font-medium text-violet-200">
+            <div className="badge-pulse inline-flex items-center gap-2 rounded-full border border-violet-500/35 bg-violet-500/10 py-1 pl-7 pr-3.5 text-xs font-medium text-violet-700">
               <ShieldCheck className="h-3.5 w-3.5" /> AKASH AUTH · VPS Security Console
             </div>
-            <h1 className="text-4xl font-bold leading-[1.12] tracking-tight text-white xl:text-5xl">
+            <h1 className="text-4xl font-bold leading-[1.12] tracking-tight text-slate-900 xl:text-5xl">
               Server-authoritative licensing
               <br />
               <span className="text-gradient">built to stop tampering.</span>
             </h1>
-            <p className="max-w-md text-sm leading-relaxed text-slate-400">
+            <p className="max-w-md text-sm leading-relaxed text-slate-500">
               Control every desktop &amp; mobile build from one command center — instant version
               kill-switches, Ed25519 challenge proofs, server-gated variables, and unlimited or
               HWID-locked keys.
@@ -84,24 +84,24 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="glass-subtle stat-card rounded-xl p-4" style={{ "--stat-glow": "rgba(139, 92, 246, 0.3)" } as React.CSSProperties}>
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-violet-500/25 bg-violet-500/15">
-                  <Lock className="h-4 w-4 text-violet-300" />
+                  <Lock className="h-4 w-4 text-violet-600" />
                 </div>
-                <div className="mt-2.5 text-xs font-semibold text-white">Version Lock</div>
-                <div className="mt-0.5 text-[11px] text-slate-400">Block old builds instantly</div>
+                <div className="mt-2.5 text-xs font-semibold text-slate-900">Version Lock</div>
+                <div className="mt-0.5 text-[11px] text-slate-500">Block old builds instantly</div>
               </div>
               <div className="glass-subtle stat-card rounded-xl p-4" style={{ "--stat-glow": "rgba(52, 211, 153, 0.28)" } as React.CSSProperties}>
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/25 bg-emerald-500/15">
-                  <Activity className="h-4 w-4 text-emerald-300" />
+                  <Activity className="h-4 w-4 text-emerald-600" />
                 </div>
-                <div className="mt-2.5 text-xs font-semibold text-white">Live Scan</div>
-                <div className="mt-0.5 text-[11px] text-slate-400">Continuous heartbeat guard</div>
+                <div className="mt-2.5 text-xs font-semibold text-slate-900">Live Scan</div>
+                <div className="mt-0.5 text-[11px] text-slate-500">Continuous heartbeat guard</div>
               </div>
               <div className="glass-subtle stat-card rounded-xl p-4" style={{ "--stat-glow": "rgba(34, 211, 238, 0.28)" } as React.CSSProperties}>
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-500/25 bg-cyan-500/15">
-                  <InfinityIcon className="h-4 w-4 text-cyan-300" />
+                  <InfinityIcon className="h-4 w-4 text-cyan-700" />
                 </div>
-                <div className="mt-2.5 text-xs font-semibold text-white">Unlimited Keys</div>
-                <div className="mt-0.5 text-[11px] text-slate-400">Multi-PC or HWID bound</div>
+                <div className="mt-2.5 text-xs font-semibold text-slate-900">Unlimited Keys</div>
+                <div className="mt-0.5 text-[11px] text-slate-500">Multi-PC or HWID bound</div>
               </div>
             </div>
           </div>
@@ -113,15 +113,15 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
               <div className="logo-tile relative mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl">
                 <ShieldCheck className="h-7 w-7 text-white" />
               </div>
-              <h2 className="text-2xl font-bold tracking-tight text-white">Admin Sign In</h2>
-              <p className="mt-1.5 text-sm text-slate-400">
+              <h2 className="text-2xl font-bold tracking-tight text-slate-900">Admin Sign In</h2>
+              <p className="mt-1.5 text-sm text-slate-500">
                 Access your applications, version locks, and license keys.
               </p>
             </div>
 
             <form onSubmit={handleSubmit} className="relative space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">Email</label>
+                <label className="mb-1.5 block text-xs font-medium text-slate-700">Email</label>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                   <input
@@ -136,7 +136,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                 </div>
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">Password</label>
+                <label className="mb-1.5 block text-xs font-medium text-slate-700">Password</label>
                 <div className="relative">
                   <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                   <input
@@ -152,7 +152,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
               </div>
 
               {error && (
-                <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+                <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-sm text-red-600">
                   {error}
                 </div>
               )}
@@ -166,7 +166,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                 {loading ? "Signing in..." : "Sign in to Dashboard"}
               </button>
 
-              <div className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-slate-600">
+              <div className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-slate-500">
                 <Lock className="h-3 w-3" />
                 Ed25519 signed session · zero client-side secrets
               </div>
@@ -179,9 +179,9 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
 
   return (
     <div>
-      <div className="border-b border-white/6 bg-white/[0.02] backdrop-blur-xl">
+      <div className="border-b border-slate-200 bg-white/70 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-2 sm:px-6 lg:px-8">
-          <span className="badge-pulse inline-flex items-center pl-6 text-[11px] font-medium tracking-wide text-emerald-400/90">
+          <span className="badge-pulse inline-flex items-center pl-6 text-[11px] font-medium tracking-wide text-emerald-600/90">
             Authenticated Admin Session · Ed25519 &amp; Version Enforcement Active
           </span>
           <button
