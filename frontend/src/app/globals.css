@@ -16,7 +16,7 @@ body {
 }
 
 body {
-  background-color: #080a0f;
+  background-color: #06080f;
   color: #e2e8f0;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -28,31 +28,57 @@ body::before {
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(circle at 15% -10%, rgba(139, 92, 246, 0.18), transparent 45%),
-    radial-gradient(circle at 85% 0%, rgba(59, 130, 246, 0.14), transparent 40%),
-    radial-gradient(circle at 50% 110%, rgba(109, 40, 217, 0.1), transparent 55%);
+    radial-gradient(ellipse 65% 45% at 12% -5%, rgba(139, 92, 246, 0.2), transparent 60%),
+    radial-gradient(ellipse 55% 40% at 88% 0%, rgba(37, 99, 235, 0.16), transparent 55%),
+    radial-gradient(ellipse 70% 45% at 50% 108%, rgba(16, 185, 129, 0.08), transparent 60%);
   pointer-events: none;
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(circle at 50% 25%, black 35%, transparent 90%);
+  pointer-events: none;
+}
+
+select option {
+  background-color: #0b0f1c;
+  color: #e2e8f0;
 }
 
 @layer components {
   .glass {
-    background: linear-gradient(160deg, rgba(20, 23, 36, 0.88), rgba(12, 14, 22, 0.92));
+    background: linear-gradient(160deg, rgba(17, 21, 34, 0.9), rgba(10, 12, 20, 0.94));
     border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+    box-shadow:
+      0 20px 60px rgba(0, 0, 0, 0.42),
+      inset 0 1px 0 rgba(255, 255, 255, 0.04);
     backdrop-filter: blur(18px);
+  }
+
+  .glass-subtle {
+    background: rgba(13, 17, 29, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    backdrop-filter: blur(12px);
   }
 
   .btn-primary {
     background: linear-gradient(135deg, #7c3aed, #4f46e5 55%, #2563eb);
     color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: 0 8px 24px rgba(99, 102, 241, 0.24);
-    transition: transform 120ms ease, box-shadow 120ms ease, opacity 120ms ease;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 8px 24px rgba(99, 102, 241, 0.28);
+    transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
   }
 
   .btn-primary:hover:not(:disabled) {
     transform: translateY(-1px);
-    box-shadow: 0 12px 30px rgba(99, 102, 241, 0.34);
+    box-shadow: 0 12px 32px rgba(99, 102, 241, 0.4);
   }
 
   .btn-primary:disabled {
@@ -61,14 +87,15 @@ body::before {
   }
 
   .btn-secondary {
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(255, 255, 255, 0.045);
     color: #cbd5e1;
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    transition: background 120ms ease, color 120ms ease;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
   }
 
   .btn-secondary:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.18);
     color: #ffffff;
   }
 
@@ -80,13 +107,13 @@ body::before {
   .input-field {
     width: 100%;
     border-radius: 0.75rem;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(5, 7, 12, 0.65);
-    padding: 0.65rem 0.85rem;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    background: rgba(5, 7, 13, 0.75);
+    padding: 0.62rem 0.85rem;
     font-size: 0.875rem;
-    color: #e2e8f0;
+    color: #f1f5f9;
     outline: none;
-    transition: border-color 120ms ease, box-shadow 120ms ease;
+    transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
   }
 
   .input-field::placeholder {
@@ -94,16 +121,17 @@ body::before {
   }
 
   .input-field:focus {
-    border-color: rgba(139, 92, 246, 0.7);
-    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12);
+    border-color: rgba(139, 92, 246, 0.75);
+    background: rgba(7, 10, 18, 0.92);
+    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.15);
   }
 
   .animate-fade-in {
-    animation: fadeIn 260ms ease both;
+    animation: fadeIn 240ms ease both;
   }
 
   .animate-fade-in-up {
-    animation: fadeInUp 320ms ease both;
+    animation: fadeInUp 300ms ease both;
   }
 }
 
@@ -118,8 +146,8 @@ body::before {
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
 }
 
 ::-webkit-scrollbar-thumb {

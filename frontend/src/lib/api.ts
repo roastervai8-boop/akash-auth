@@ -14,15 +14,40 @@ export interface Application {
   id: string;
   app_id: string;
   name: string;
+  version: string;
+  enforce_version: boolean;
+  update_url: string | null;
+  heartbeat_interval_sec: number;
   is_active: boolean;
   created_at: string;
   key_count: number;
+  active_key_count: number;
+  active_session_count: number;
+  device_count: number;
+}
+
+export interface CreateApplicationInput {
+  name: string;
+  version?: string;
+  enforce_version?: boolean;
+  update_url?: string | null;
+  heartbeat_interval_sec?: number;
+}
+
+export interface UpdateApplicationInput {
+  name?: string;
+  version?: string;
+  enforce_version?: boolean;
+  is_active?: boolean;
+  update_url?: string | null;
+  heartbeat_interval_sec?: number;
 }
 
 export interface KeyRecord {
   id: string;
   key_string: string;
   application_id: string;
+  application_app_id: string | null;
   application_name: string | null;
   label: string | null;
   status: "active" | "inactive" | "banned";
@@ -40,6 +65,33 @@ export interface Credentials {
   api_url: string;
   public_key: string;
   product_id: string;
+  signing_public_key: string;
+  version: string;
+  enforce_version: boolean;
+  heartbeat_interval_sec: number;
+}
+
+export interface AppVariable {
+  id: string;
+  key: string;
+  value: string;
+  is_secret: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SessionRecord {
+  id: string;
+  application_id: string;
+  license_key_id: string;
+  key_string: string | null;
+  device_id: string;
+  app_version: string | null;
+  status: "active" | "revoked" | "expired";
+  created_at: string;
+  expires_at: string;
+  last_seen_at: string;
+  last_heartbeat_at: string | null;
 }
 
 export interface Manifest {
@@ -130,10 +182,20 @@ export async function listApplications(): Promise<Application[]> {
   return apiFetch<Application[]>("/api/admin/applications");
 }
 
-export async function createApplication(name: string): Promise<Application> {
+export async function createApplication(input: CreateApplicationInput): Promise<Application> {
   return apiFetch<Application>("/api/admin/applications", {
     method: "POST",
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateApplication(
+  appId: string,
+  input: UpdateApplicationInput,
+): Promise<Application> {
+  return apiFetch<Application>(`/api/admin/applications/${encodeURIComponent(appId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
   });
 }
 
@@ -147,6 +209,42 @@ export async function getCredentials(appId: string): Promise<Credentials> {
 
 export async function deleteApplication(appId: string): Promise<void> {
   await apiFetch<{ message: string }>(`/api/admin/applications/${encodeURIComponent(appId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function listAppVariables(appId: string): Promise<AppVariable[]> {
+  return apiFetch<AppVariable[]>(`/api/admin/applications/${encodeURIComponent(appId)}/variables`);
+}
+
+export async function upsertAppVariable(
+  appId: string,
+  key: string,
+  value: string,
+  isSecret: boolean,
+): Promise<AppVariable> {
+  return apiFetch<AppVariable>(
+    `/api/admin/applications/${encodeURIComponent(appId)}/variables/${encodeURIComponent(key)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ value, is_secret: isSecret }),
+    },
+  );
+}
+
+export async function deleteAppVariable(appId: string, key: string): Promise<void> {
+  await apiFetch<{ message: string }>(
+    `/api/admin/applications/${encodeURIComponent(appId)}/variables/${encodeURIComponent(key)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function listAppSessions(appId: string): Promise<SessionRecord[]> {
+  return apiFetch<SessionRecord[]>(`/api/admin/applications/${encodeURIComponent(appId)}/sessions`);
+}
+
+export async function revokeSession(sessionId: string): Promise<void> {
+  await apiFetch<{ message: string }>(`/api/admin/sessions/${encodeURIComponent(sessionId)}`, {
     method: "DELETE",
   });
 }
@@ -177,6 +275,12 @@ export async function updateKeyStatus(
   return apiFetch<KeyRecord>(`/api/admin/keys/${encodeURIComponent(keyId)}`, {
     method: "PATCH",
     body: JSON.stringify({ status }),
+  });
+}
+
+export async function resetKeyHwid(keyId: string): Promise<KeyRecord> {
+  return apiFetch<KeyRecord>(`/api/admin/keys/${encodeURIComponent(keyId)}/reset-hwid`, {
+    method: "POST",
   });
 }
 

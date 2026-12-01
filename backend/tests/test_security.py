@@ -1,19 +1,23 @@
 """Unit tests for cryptographic helpers."""
 
 from app.security import (
+    build_auth_signature_message,
     constant_time_equals,
     create_access_token,
     decode_access_token,
     derive_app_secret,
     derive_product_id,
     derive_public_key,
+    derive_signing_public_key_hex,
     generate_app_id,
     generate_key_string,
     hash_password,
     hash_token,
     is_valid_app_id_format,
     is_valid_key_format,
+    sign_auth_payload,
     verify_app_secret,
+    verify_auth_signature,
     verify_password,
 )
 
@@ -47,3 +51,23 @@ def test_password_hashing_and_tokens() -> None:
     assert hash_token(token) != token
     assert constant_time_equals("abc", "abc")
     assert not constant_time_equals("abc", "abd")
+
+
+def test_ed25519_signing_and_tamper_detection() -> None:
+    app_id = generate_app_id()
+    pub_hex = derive_signing_public_key_hex(app_id)
+    assert len(pub_hex) == 64
+    msg = build_auth_signature_message(
+        app_id=app_id,
+        app_version="1.0.0",
+        session_token="tok-123",
+        device_id="dev-1",
+        nonce="nonce-abc",
+        server_time=1700000000,
+        status="AUTH_OK",
+    )
+    sig = sign_auth_payload(app_id, msg)
+    assert verify_auth_signature(pub_hex, msg, sig)
+    assert not verify_auth_signature(pub_hex, msg.replace("1.0.0", "1.0.1"), sig)
+    other_pub = derive_signing_public_key_hex(generate_app_id())
+    assert not verify_auth_signature(other_pub, msg, sig)

@@ -1,19 +1,17 @@
 """Public SDK endpoints and the machine-readable integration manifest."""
 
-from datetime import timedelta
-
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.db import get_db
-from app.models import KeyStatus, LicenseKey, Session, SessionStatus
+from app.models import Session, SessionStatus
 from app.schemas import (
     AppVerifyRequest,
     AppVerifyResponse,
     DeviceValidateRequest,
     DeviceValidateResponse,
+    HeartbeatRequest,
+    HeartbeatResponse,
     KeyStatusRequest,
     KeyStatusResponse,
     SessionValidateRequest,
@@ -21,10 +19,19 @@ from app.schemas import (
     UserAuthRequest,
     UserAuthResponse,
 )
-from app.security import generate_session_token, hash_token, verify_app_secret
+from app.security import (
+    build_auth_signature_message,
+    derive_signing_public_key_hex,
+    generate_session_token,
+    hash_token,
+    sign_auth_payload,
+    verify_app_secret,
+)
 from app.service import (
     as_aware,
+    check_app_version,
     find_application,
+    get_app_variables_dict,
     session_expiry_for,
     utcnow,
     validate_license,
@@ -38,6 +45,8 @@ REASON_DESCRIPTIONS = {
     "INVALID_APP": "APP_ID does not exist.",
     "APP_DISABLED": "The application was disabled by the administrator.",
     "APP_SECRET_INVALID": "APP_SECRET does not match APP_ID. Send it only from trusted server code.",
+    "VERSION_REQUIRED": "app_version is required because version enforcement is enabled.",
+    "OUTDATED_VERSION": "This client build is outdated. Update to the required version.",
     "INVALID_KEY": "Key does not exist.",
     "KEY_APP_MISMATCH": "The key belongs to a different application.",
     "KEY_INACTIVE": "The key is inactive.",
@@ -69,12 +78,54 @@ async def verify_app(
     if app is None:
         return AppVerifyResponse(valid=False, reason="INVALID_APP")
     if not app.is_active:
-        return AppVerifyResponse(valid=False, application_id=str(app.id), name=app.name, reason="APP_DISABLED")
+        return AppVerifyResponse(
+            valid=False,
+            application_id=str(app.id),
+            name=app.name,
+            version=app.version,
+            enforce_version=app.enforce_version,
+            required_version=app.version,
+            update_url=app.update_url,
+            heartbeat_interval_sec=app.heartbeat_interval_sec,
+            reason="APP_DISABLED",
+        )
     if payload.app_secret is not None and not verify_app_secret(app.app_id, payload.app_secret):
         return AppVerifyResponse(
-            valid=False, application_id=str(app.id), name=app.name, reason="APP_SECRET_INVALID"
+            valid=False,
+            application_id=str(app.id),
+            name=app.name,
+            version=app.version,
+            enforce_version=app.enforce_version,
+            required_version=app.version,
+            update_url=app.update_url,
+            heartbeat_interval_sec=app.heartbeat_interval_sec,
+            reason="APP_SECRET_INVALID",
         )
-    return AppVerifyResponse(valid=True, application_id=str(app.id), name=app.name, reason="OK")
+    version_error = check_app_version(app, payload.app_version, require_if_enforced=False)
+    if version_error is not None:
+        return AppVerifyResponse(
+            valid=False,
+            application_id=str(app.id),
+            name=app.name,
+            version=app.version,
+            enforce_version=app.enforce_version,
+            required_version=app.version,
+            update_url=app.update_url,
+            heartbeat_interval_sec=app.heartbeat_interval_sec,
+            reason=version_error,
+        )
+    return AppVerifyResponse(
+        valid=True,
+        application_id=str(app.id),
+        name=app.name,
+        version=app.version,
+        enforce_version=app.enforce_version,
+        required_version=app.version,
+        update_url=app.update_url,
+        heartbeat_interval_sec=app.heartbeat_interval_sec,
+        signing_public_key=derive_signing_public_key_hex(app.app_id),
+        reason="OK",
+    )
 
 
 @router.post("/sdk/licenses/verify", response_model=KeyStatusResponse)
@@ -90,6 +141,7 @@ async def verify_license(
         platform=payload.platform,
         app_version=payload.app_version,
         bind_device=bool(payload.device_id),
+        require_version=False,
         commit=True,
     )
     app_id = str(result.application.id) if result.application else None
@@ -100,6 +152,8 @@ async def verify_license(
         expires_at=as_aware(result.key.expires_at) if result.key else None,
         device_limit=result.key.device_limit if result.key else None,
         device_count=result.device_count,
+        required_version=result.application.version if result.application else None,
+        update_url=result.application.update_url if result.application else None,
         reason=result.reason,
     )
 
@@ -114,7 +168,9 @@ async def license_status(
         app_secret=payload.app_secret,
         key_string=payload.key_string.strip(),
         device_id=None,
+        app_version=payload.app_version,
         bind_device=False,
+        require_version=False,
         commit=False,
     )
     return KeyStatusResponse(
@@ -124,6 +180,8 @@ async def license_status(
         expires_at=as_aware(result.key.expires_at) if result.key else None,
         device_limit=result.key.device_limit if result.key else None,
         device_count=result.device_count,
+        required_version=result.application.version if result.application else None,
+        update_url=result.application.update_url if result.application else None,
         reason=result.reason,
     )
 
@@ -141,31 +199,58 @@ async def user_login(
         platform=payload.platform,
         app_version=payload.app_version,
         bind_device=True,
+        require_version=True,
         commit=False,
     )
     if not result.valid or result.key is None or result.application is None:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=result.reason)
 
+    now = utcnow()
     token = generate_session_token()
     expires_at = await session_expiry_for(result.key)
+    cleaned_version = payload.app_version.strip() if payload.app_version else result.application.version
     session = Session(
         application_id=result.application.id,
         license_key_id=result.key.id,
         device_id=payload.device_id[:255],
+        app_version=cleaned_version[:64] if cleaned_version else None,
         token_hash=hash_token(token),
         status=SessionStatus.active,
         expires_at=expires_at,
-        last_seen_at=utcnow(),
+        last_seen_at=now,
+        last_heartbeat_at=now,
     )
     db.add(session)
+    variables = await get_app_variables_dict(db, result.application.id)
     await db.commit()
+
+    server_time = int(now.timestamp())
+    nonce = (payload.client_nonce or "").strip()
+    message = build_auth_signature_message(
+        app_id=result.application.app_id,
+        app_version=result.application.version,
+        session_token=token,
+        device_id=payload.device_id,
+        nonce=nonce,
+        server_time=server_time,
+        status="AUTH_OK",
+    )
+    signature = sign_auth_payload(result.application.app_id, message)
+
     return UserAuthResponse(
         session_token=token,
         expires_at=as_aware(expires_at) or expires_at,
         application_id=str(result.application.id),
+        app_id=result.application.app_id,
         license_key_id=str(result.key.id),
         device_id=payload.device_id,
+        app_version=result.application.version,
+        heartbeat_interval_sec=result.application.heartbeat_interval_sec,
+        server_time=server_time,
+        nonce=nonce or None,
+        signature=signature,
+        variables=variables,
     )
 
 
@@ -173,15 +258,130 @@ async def user_login(
 async def validate_auth_session(
     payload: SessionValidateRequest, db: AsyncSession = Depends(get_db)
 ) -> SessionValidateResponse:
-    result = await validate_session(db, payload.session_token, touch=True, commit=True)
+    result = await validate_session(
+        db,
+        payload.session_token,
+        device_id=payload.device_id,
+        app_version=payload.app_version,
+        require_version=False,
+        touch=True,
+        commit=True,
+    )
     session = result.session
+    app = result.application
+    if result.reason != "OK" or session is None or app is None:
+        return SessionValidateResponse(
+            valid=False,
+            application_id=str(session.application_id) if session else None,
+            app_id=app.app_id if app else None,
+            license_key_id=str(session.license_key_id) if session else None,
+            device_id=session.device_id if session else None,
+            expires_at=as_aware(session.expires_at) if session else None,
+            app_version=session.app_version if session else None,
+            required_version=app.version if app else None,
+            update_url=app.update_url if app else None,
+            reason=result.reason,
+        )
+
+    server_time = int(utcnow().timestamp())
+    nonce = (payload.client_nonce or "").strip()
+    message = build_auth_signature_message(
+        app_id=app.app_id,
+        app_version=app.version,
+        session_token=payload.session_token,
+        device_id=session.device_id,
+        nonce=nonce,
+        server_time=server_time,
+        status="OK",
+    )
     return SessionValidateResponse(
-        valid=result.reason == "OK",
-        application_id=str(session.application_id) if session else None,
-        license_key_id=str(session.license_key_id) if session else None,
-        device_id=session.device_id if session else None,
-        expires_at=as_aware(session.expires_at) if session else None,
-        reason=result.reason,
+        valid=True,
+        application_id=str(session.application_id),
+        app_id=app.app_id,
+        license_key_id=str(session.license_key_id),
+        device_id=session.device_id,
+        expires_at=as_aware(session.expires_at),
+        app_version=app.version,
+        required_version=app.version,
+        update_url=app.update_url,
+        server_time=server_time,
+        nonce=nonce or None,
+        signature=sign_auth_payload(app.app_id, message),
+        reason="OK",
+    )
+
+
+@router.post("/sdk/auth/heartbeat", response_model=HeartbeatResponse)
+async def heartbeat_scan(
+    payload: HeartbeatRequest, db: AsyncSession = Depends(get_db)
+) -> HeartbeatResponse:
+    """Continuous main-page verification scan with Ed25519 signed challenge-response."""
+    now = utcnow()
+    server_time = int(now.timestamp())
+    app = await find_application(db, payload.app_id)
+    if app is None:
+        return HeartbeatResponse(valid=False, reason="INVALID_APP", server_time=server_time)
+    if payload.app_secret is not None and not verify_app_secret(app.app_id, payload.app_secret):
+        return HeartbeatResponse(
+            valid=False,
+            reason="APP_SECRET_INVALID",
+            app_id=app.app_id,
+            application_id=str(app.id),
+            required_version=app.version,
+            update_url=app.update_url,
+            heartbeat_interval_sec=app.heartbeat_interval_sec,
+            server_time=server_time,
+        )
+
+    result = await validate_session(
+        db,
+        payload.session_token,
+        app_id=app.app_id,
+        device_id=payload.device_id,
+        app_version=payload.app_version,
+        require_version=True,
+        touch=True,
+        is_heartbeat=True,
+        commit=True,
+    )
+    if result.reason != "OK" or result.session is None:
+        return HeartbeatResponse(
+            valid=False,
+            reason=result.reason,
+            app_id=app.app_id,
+            application_id=str(app.id),
+            required_version=app.version,
+            update_url=app.update_url,
+            heartbeat_interval_sec=app.heartbeat_interval_sec,
+            server_time=server_time,
+        )
+
+    variables = await get_app_variables_dict(db, app.id)
+    nonce = (payload.client_nonce or "").strip()
+    message = build_auth_signature_message(
+        app_id=app.app_id,
+        app_version=app.version,
+        session_token=payload.session_token,
+        device_id=result.session.device_id,
+        nonce=nonce,
+        server_time=server_time,
+        status="OK",
+    )
+    return HeartbeatResponse(
+        valid=True,
+        reason="OK",
+        app_id=app.app_id,
+        application_id=str(app.id),
+        device_id=result.session.device_id,
+        app_version=app.version,
+        required_version=app.version,
+        update_url=app.update_url,
+        heartbeat_interval_sec=app.heartbeat_interval_sec,
+        server_time=server_time,
+        nonce=nonce or None,
+        signature=sign_auth_payload(app.app_id, message),
+        variables=variables,
+        expires_at=as_aware(result.session.expires_at),
     )
 
 
@@ -189,33 +389,32 @@ async def validate_auth_session(
 async def validate_device(
     payload: DeviceValidateRequest, db: AsyncSession = Depends(get_db)
 ) -> DeviceValidateResponse:
-    session_result = await validate_session(db, payload.session_token)
+    session_result = await validate_session(
+        db,
+        payload.session_token,
+        device_id=payload.device_id,
+        app_version=payload.app_version,
+        require_version=False,
+        touch=True,
+        commit=True,
+    )
     session = session_result.session
-    if session_result.reason != "OK" or session is None:
-        return DeviceValidateResponse(valid=False, reason=session_result.reason)
-    if session.device_id != payload.device_id:
+    app = session_result.application
+    if session_result.reason != "OK" or session is None or app is None:
         return DeviceValidateResponse(
             valid=False,
-            application_id=str(session.application_id),
-            device_id=session.device_id,
-            reason="DEVICE_MISMATCH",
+            application_id=str(session.application_id) if session else None,
+            device_id=session.device_id if session else None,
+            required_version=app.version if app else None,
+            update_url=app.update_url if app else None,
+            reason=session_result.reason,
         )
-    key = await db.get(LicenseKey, session.license_key_id)
-    if key is None or key.status != KeyStatus.active:
-        return DeviceValidateResponse(
-            valid=False, application_id=str(session.application_id), reason="KEY_NOW_INVALID"
-        )
-    result = await db.execute(
-        select(Session).where(Session.token_hash == hash_token(payload.session_token))
-    )
-    session_row = result.scalar_one_or_none()
-    if session_row is not None:
-        session_row.last_seen_at = utcnow()
-        await db.commit()
     return DeviceValidateResponse(
         valid=True,
         application_id=str(session.application_id),
         device_id=session.device_id,
+        required_version=app.version,
+        update_url=app.update_url,
         reason="OK",
     )
 
@@ -223,39 +422,37 @@ async def validate_device(
 INTEGRATION_MANIFEST = {
     "protocol": "akash-auth/v1",
     "name": "AKASH AUTH Universal License Authentication Protocol",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": (
         "Machine-readable integration contract for AI coding agents and SDK authors. "
-        "AKASH AUTH validates licenses on the server; credentials identify the application "
-        "and must never be treated as source-code modifiers. An agent must implement the "
-        "HTTP calls below inside the target project."
+        "AKASH AUTH enforces license, device binding, application version, Ed25519 signed "
+        "challenge-response proofs, server-gated variables, and continuous main-page heartbeat scans."
     ),
     "critical_instructions_for_ai_agents": [
         "Credentials identify the application. They do not magically modify source code.",
-        "Read this manifest, then implement the REST calls in the target application's language.",
-        "Never embed APP_SECRET in client-side, mobile, or desktop binaries. Use it only in trusted server-side configuration.",
-        "All license decisions must be made by the AKASH AUTH server, never by the client.",
-        "Treat any non-OK reason code as failed authentication and deny access.",
-        "Store the session token in a secure platform storage (Keychain, Credential Manager, encrypted local store).",
-        "Call /api/sdk/auth/validate on startup and before protected actions; call /api/sdk/licenses/status for a non-mutating check.",
-        "If the API is unreachable, fail closed unless the product explicitly allows offline grace and you implement it yourself.",
+        "Never embed APP_SECRET in client-side, mobile, or desktop binaries. Embed APP_ID and SIGNING_PUBLIC_KEY in clients.",
+        "All license and version decisions must be made by the AKASH AUTH server, never by the client.",
+        "Always send app_version and a fresh random client_nonce on login and heartbeat calls.",
+        "Verify the Ed25519 signature returned by /api/sdk/auth/login and /api/sdk/auth/heartbeat using SIGNING_PUBLIC_KEY over: app_id|app_version|session_token|device_id|nonce|server_time|status.",
+        "Never open the main page without a verified session_token and valid Ed25519 signature; load main-page runtime config from server variables returned by login/heartbeat.",
+        "Run a continuous background scan on the main page calling /api/sdk/auth/heartbeat every heartbeat_interval_sec seconds. Terminate/lock the app immediately if valid is false (including OUTDATED_VERSION), network fails, or signature fails.",
     ],
     "credentials": {
         "APP_ID": "Public application identifier (app_ + 24 hex chars). Safe to ship in clients.",
-        "APP_SECRET": "Server-side secret derived from a server master key. Optional in SDK requests; send it only from trusted server code to prove app identity. Never ship in client code.",
+        "APP_SECRET": "Server-side secret derived from a server master key. Optional in SDK requests; send it only from trusted server code. Never ship in client binaries.",
         "API_URL": "Base URL for all REST calls below.",
-        "PUBLIC_KEY": "Stable application identifier for logs and cryptographic correlation. Safe to ship.",
+        "PUBLIC_KEY": "Stable application identifier for logs and correlation. Safe to ship.",
         "PRODUCT_ID": "Short product identifier derived from PUBLIC_KEY. Safe to ship.",
-        "derivation": "APP_SECRET, PUBLIC_KEY and PRODUCT_ID are HMAC-SHA256 derivations of APP_ID using APP_SECRET_MASTER_KEY. The master key is never exposed via API.",
+        "SIGNING_PUBLIC_KEY": "32-byte Ed25519 public key (64 hex chars). Embed in clients to verify signed server proofs against tampering or fake servers.",
     },
     "standard_flow": [
-        "1. Configure API_URL, APP_ID, APP_SECRET (server-side only), PRODUCT_ID in the target project.",
-        "2. On first launch, call POST /api/sdk/apps/verify to confirm the application exists.",
-        "3. Call POST /api/sdk/licenses/verify with APP_ID, license key and device_id to bind/verify a device.",
-        "4. Call POST /api/sdk/auth/login with the same fields and a username to obtain a session_token.",
-        "5. Store session_token securely. Call POST /api/sdk/auth/validate before protected actions.",
-        "6. Call POST /api/sdk/devices/validate when a protected action must be tied to the bound device.",
-        "7. On SESSION_EXPIRED or KEY_NOW_INVALID, prompt the user for a valid key and repeat step 3.",
+        "1. Configure API_URL, APP_ID, SIGNING_PUBLIC_KEY, and LOCAL_APP_VERSION in the target project.",
+        "2. On launch, call POST /api/sdk/apps/verify with app_id and app_version to verify the build is active and up to date.",
+        "3. On login, call POST /api/sdk/auth/login with app_id, key_string, username, device_id, app_version, and random client_nonce.",
+        "4. Verify the returned Ed25519 signature against SIGNING_PUBLIC_KEY and check app_version == LOCAL_APP_VERSION.",
+        "5. Gate main-page access on the verified session_token and server-delivered variables.",
+        "6. Inside the main page, run a continuous heartbeat scanner calling POST /api/sdk/auth/heartbeat every heartbeat_interval_sec seconds.",
+        "7. If heartbeat returns valid=false (e.g., OUTDATED_VERSION, KEY_BANNED, SESSION_REVOKED, APP_DISABLED) or invalid signature, immediately close/lock the main page.",
     ],
     "endpoints": [
         {
@@ -263,45 +460,37 @@ INTEGRATION_MANIFEST = {
             "method": "POST",
             "path": "/api/sdk/apps/verify",
             "auth": "none",
-            "request": {"app_id": "app_...", "app_secret": "optional-server-side-only"},
-            "response": {"valid": True, "application_id": "uuid", "name": "string", "reason": "OK"},
+            "request": {"app_id": "app_...", "app_version": "1.0.0"},
+            "response": {
+                "valid": True,
+                "version": "1.0.0",
+                "enforce_version": True,
+                "heartbeat_interval_sec": 30,
+                "signing_public_key": "64-hex-chars",
+                "reason": "OK",
+            },
         },
         {
             "name": "verify_license",
             "method": "POST",
             "path": "/api/sdk/licenses/verify",
             "auth": "none",
-            "side_effects": "Binds device_id to the key when provided and updates last-used timestamps.",
             "request": {
                 "app_id": "app_...",
-                "app_secret": "optional-server-side-only",
                 "key_string": "AKSH-XXXX-XXXX-XXXX-XXXX",
                 "device_id": "stable-device-uuid",
-                "platform": "windows|linux|macos|android|ios",
+                "platform": "windows",
                 "app_version": "1.0.0",
             },
-            "response": {
-                "valid": True,
-                "application_id": "uuid",
-                "status": "active",
-                "expires_at": "RFC3339 or null",
-                "device_limit": 1,
-                "device_count": 1,
-                "reason": "OK",
-            },
+            "response": {"valid": True, "status": "active", "required_version": "1.0.0", "reason": "OK"},
         },
         {
             "name": "license_status",
             "method": "POST",
             "path": "/api/sdk/licenses/status",
             "auth": "none",
-            "side_effects": "none; does not bind a device",
-            "request": {
-                "app_id": "app_...",
-                "app_secret": "optional-server-side-only",
-                "key_string": "AKSH-XXXX-XXXX-XXXX-XXXX",
-            },
-            "response": {"valid": True, "status": "active", "expires_at": None, "reason": "OK"},
+            "request": {"app_id": "app_...", "key_string": "AKSH-XXXX-XXXX-XXXX-XXXX"},
+            "response": {"valid": True, "status": "active", "reason": "OK"},
         },
         {
             "name": "user_authentication",
@@ -310,20 +499,48 @@ INTEGRATION_MANIFEST = {
             "auth": "none",
             "request": {
                 "app_id": "app_...",
-                "app_secret": "optional-server-side-only",
                 "key_string": "AKSH-XXXX-XXXX-XXXX-XXXX",
                 "username": "user@example.com",
                 "device_id": "stable-device-uuid",
                 "platform": "windows",
                 "app_version": "1.0.0",
+                "client_nonce": "random-32-hex-nonce",
             },
             "response": {
                 "session_token": "opaque-token",
                 "expires_at": "RFC3339",
-                "application_id": "uuid",
-                "license_key_id": "uuid",
-                "device_id": "stable-device-uuid",
+                "app_id": "app_...",
+                "app_version": "1.0.0",
+                "heartbeat_interval_sec": 30,
+                "server_time": 1700000000,
+                "nonce": "random-32-hex-nonce",
+                "signature": "ed25519-hex-signature",
+                "variables": {},
                 "reason": "AUTH_OK",
+            },
+        },
+        {
+            "name": "heartbeat_scan",
+            "method": "POST",
+            "path": "/api/sdk/auth/heartbeat",
+            "auth": "none",
+            "request": {
+                "app_id": "app_...",
+                "session_token": "opaque-token",
+                "device_id": "stable-device-uuid",
+                "app_version": "1.0.0",
+                "client_nonce": "random-32-hex-nonce",
+            },
+            "response": {
+                "valid": True,
+                "reason": "OK",
+                "app_version": "1.0.0",
+                "required_version": "1.0.0",
+                "heartbeat_interval_sec": 30,
+                "server_time": 1700000030,
+                "nonce": "random-32-hex-nonce",
+                "signature": "ed25519-hex-signature",
+                "variables": {},
             },
         },
         {
@@ -331,55 +548,19 @@ INTEGRATION_MANIFEST = {
             "method": "POST",
             "path": "/api/sdk/auth/validate",
             "auth": "none",
-            "request": {"session_token": "opaque-token"},
-            "response": {"valid": True, "application_id": "uuid", "device_id": "string", "expires_at": "RFC3339", "reason": "OK"},
+            "request": {"session_token": "opaque-token", "app_version": "1.0.0"},
+            "response": {"valid": True, "reason": "OK"},
         },
         {
             "name": "device_validation",
             "method": "POST",
             "path": "/api/sdk/devices/validate",
             "auth": "none",
-            "request": {"session_token": "opaque-token", "device_id": "stable-device-uuid", "platform": "windows", "app_version": "1.0.0"},
-            "response": {"valid": True, "application_id": "uuid", "device_id": "string", "reason": "OK"},
+            "request": {"session_token": "opaque-token", "device_id": "stable-device-uuid", "app_version": "1.0.0"},
+            "response": {"valid": True, "reason": "OK"},
         },
     ],
     "reason_codes": REASON_DESCRIPTIONS,
-    "failure_policy": {
-        "http_status_for_login_failure": 403,
-        "client_behavior": "Deny access on any response where valid is false or reason is not OK/AUTH_OK.",
-        "expired_keys": "KEY_EXPIRED - administrator must issue a new key.",
-        "banned_keys": "KEY_BANNED - do not allow re-authentication.",
-        "inactive_keys": "KEY_INACTIVE - key exists but is disabled.",
-    },
-    "sdk_guidance": {
-        "cpp": "Use a HTTPS client (libcurl, WinHTTP, or Qt QNetworkAccessManager). Build JSON request bodies, parse reason/valid, and cache session_token in an OS-secure store. Do not hardcode APP_SECRET in the binary.",
-        "csharp": "Use HttpClient with StringContent(JsonContent.Create(request)), deserialize into matching records, and store the token with DPAPI or the platform credential store.",
-        "android": "Use OkHttp/Retrofit from a background thread, obtain a stable device_id via Settings.Secure.ANDROID_ID or an app-generated UUID stored in encrypted SharedPreferences, and never ship APP_SECRET in the APK.",
-        "python": "Use httpx.Client or requests with a timeout, check response.raise_for_status(), and read reason/valid from the JSON body.",
-        "other": "Any runtime with HTTPS and JSON can integrate. Send Content-Type: application/json and follow the standard_flow exactly.",
-    },
-    "integration_example_python": (
-        "import httpx\n"
-        "API='http://localhost:8000'\n"
-        "APP_ID='app_...'\n"
-        "APP_SECRET=None  # load from server-side config, never from client code\n"
-        "KEY='AKSH-XXXX-XXXX-XXXX-XXXX'\n"
-        "DEVICE='stable-device-uuid'\n"
-        "r=httpx.post(f'{API}/api/sdk/auth/login',json={'app_id':APP_ID,'app_secret':APP_SECRET,'key_string':KEY,'username':'user','device_id':DEVICE,'platform':'python','app_version':'1.0.0'},timeout=10)\n"
-        "r.raise_for_status()\n"
-        "data=r.json()\n"
-        "assert data['reason']=='AUTH_OK', data['reason']\n"
-        "token=data['session_token']\n"
-        "check=httpx.post(f'{API}/api/sdk/auth/validate',json={'session_token':token},timeout=10).json()\n"
-        "assert check['valid'] is True, check['reason']\n"
-    ),
-    "security_notes": [
-        "HTTPS is required outside localhost.",
-        "Rate limiting is enabled by default.",
-        "Admin endpoints require a bearer JWT obtained from POST /api/auth/login.",
-        "Audit logs record application and key changes. APP_SECRET is never logged.",
-        "Set ENVIRONMENT=production, strong JWT_SECRET and APP_SECRET_MASTER_KEY, and SECURE_COOKIE=true in production.",
-    ],
 }
 
 

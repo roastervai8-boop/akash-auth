@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Eye, EyeOff, Loader2 } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
 import { getCredentials, type ApiError, type Credentials } from "@/lib/api";
 import { copyToClipboard } from "@/lib/utils";
 import { useToast } from "@/components/Toast";
@@ -10,12 +10,15 @@ interface Props {
   applicationId: string;
 }
 
-const FIELDS: Array<{ key: keyof Credentials; label: string; secret?: boolean }> = [
-  { key: "app_id", label: "APP_ID" },
-  { key: "app_secret", label: "APP_SECRET", secret: true },
-  { key: "api_url", label: "API_URL" },
-  { key: "public_key", label: "PUBLIC_KEY" },
-  { key: "product_id", label: "PRODUCT_ID" },
+const FIELDS: Array<{ key: keyof Credentials; label: string; hint: string; secret?: boolean }> = [
+  { key: "app_id", label: "APP_ID", hint: "Safe to embed in client .exe" },
+  { key: "signing_public_key", label: "SIGNING_PUBLIC_KEY", hint: "Ed25519 key to verify server responses" },
+  { key: "api_url", label: "API_URL", hint: "Server endpoint base URL" },
+  { key: "version", label: "REQUIRED_VERSION", hint: "Current enforced application version" },
+  { key: "heartbeat_interval_sec", label: "HEARTBEAT_INTERVAL_SEC", hint: "Main-page continuous scan interval" },
+  { key: "product_id", label: "PRODUCT_ID", hint: "Public product identifier" },
+  { key: "public_key", label: "PUBLIC_KEY", hint: "Application correlation key" },
+  { key: "app_secret", label: "APP_SECRET", hint: "Server-side only — never embed in .exe", secret: true },
 ];
 
 function maskValue(value: string): string {
@@ -67,6 +70,14 @@ export function CredentialsPanel({ applicationId }: Props) {
     }
   };
 
+  const handleCopySingle = async (label: string, value: string) => {
+    if (await copyToClipboard(value)) {
+      success(`${label} copied`);
+    } else {
+      toastError("Could not copy value");
+    }
+  };
+
   if (loading) {
     return (
       <div className="glass rounded-2xl p-6">
@@ -93,18 +104,24 @@ export function CredentialsPanel({ applicationId }: Props) {
     <div className="glass animate-fade-in rounded-2xl p-6">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 className="text-base font-semibold text-white">Application Credentials</h3>
+          <h3 className="flex items-center gap-2 text-base font-semibold text-white">
+            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            Application Credentials & Anti-Bypass Keys
+          </h3>
           <p className="mt-1 text-xs text-slate-400">
-            Give these to your AI coding agent to integrate AKASH AUTH. Keep APP_SECRET private.
+            Embed <code className="text-violet-300">APP_ID</code>,{" "}
+            <code className="text-violet-300">SIGNING_PUBLIC_KEY</code>, and{" "}
+            <code className="text-violet-300">REQUIRED_VERSION</code> in your client. Keep{" "}
+            <code className="text-amber-300">APP_SECRET</code> private on servers only.
           </p>
         </div>
         <button
           type="button"
           onClick={handleCopyAll}
-          className="btn-primary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium"
+          className="btn-primary inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium"
         >
           {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-          {copied ? "Copied" : "Copy Application Credentials"}
+          {copied ? "Copied" : "Copy All Credentials"}
         </button>
       </div>
 
@@ -115,23 +132,34 @@ export function CredentialsPanel({ applicationId }: Props) {
           const visible = Boolean(revealed[field.key]);
           const display = isSecret && !visible ? maskValue(raw) : raw || "—";
           return (
-            <div key={field.key} className="rounded-xl border border-white/8 bg-black/20 p-4">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold tracking-wider text-slate-400">
+            <div key={field.key} className="rounded-xl border border-white/8 bg-black/25 p-4">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold tracking-wider text-slate-300">
                   {field.label}
                 </span>
-                {isSecret && (
+                <div className="flex items-center gap-2">
+                  {isSecret && (
+                    <button
+                      type="button"
+                      onClick={() => setRevealed((current) => ({ ...current, [field.key]: !visible }))}
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-400 transition hover:text-slate-200"
+                    >
+                      {visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      {visible ? "Hide" : "Show"}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setRevealed((current) => ({ ...current, [field.key]: !visible }))}
-                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 transition hover:text-slate-200"
+                    onClick={() => void handleCopySingle(field.label, raw)}
+                    className="rounded p-1 text-slate-500 transition hover:bg-white/5 hover:text-violet-300"
+                    title={`Copy ${field.label}`}
                   >
-                    {visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                    {visible ? "Hide" : "Show"}
+                    <Copy className="h-3.5 w-3.5" />
                   </button>
-                )}
+                </div>
               </div>
               <div className="break-all font-mono text-xs leading-relaxed text-slate-200">{display}</div>
+              <div className="mt-2 text-[10px] text-slate-500">{field.hint}</div>
             </div>
           );
         })}

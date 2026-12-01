@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.models import KeyStatus
+from app.models import KeyStatus, SessionStatus
 
 DurationLiteral = Literal["1d", "7d", "30d", "90d", "365d", "lifetime"]
 
@@ -44,15 +44,35 @@ class TokenResponse(BaseModel):
 
 class ApplicationCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+    version: str = Field(default="1.0.0", min_length=1, max_length=64)
+    enforce_version: bool = True
+    update_url: str | None = Field(default=None, max_length=500)
+    heartbeat_interval_sec: int = Field(default=30, ge=5, le=3600)
+
+
+class ApplicationUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    version: str | None = Field(default=None, min_length=1, max_length=64)
+    enforce_version: bool | None = None
+    is_active: bool | None = None
+    update_url: str | None = Field(default=None, max_length=500)
+    heartbeat_interval_sec: int | None = Field(default=None, ge=5, le=3600)
 
 
 class ApplicationOut(ORMModel):
     id: str
     app_id: str
     name: str
+    version: str = "1.0.0"
+    enforce_version: bool = True
+    update_url: str | None = None
+    heartbeat_interval_sec: int = 30
     is_active: bool
     created_at: datetime
     key_count: int = 0
+    active_key_count: int = 0
+    active_session_count: int = 0
+    device_count: int = 0
 
 
 class CredentialsOut(BaseModel):
@@ -61,6 +81,38 @@ class CredentialsOut(BaseModel):
     api_url: str
     public_key: str
     product_id: str
+    signing_public_key: str
+    version: str
+    enforce_version: bool
+    heartbeat_interval_sec: int
+
+
+class AppVariableUpsert(BaseModel):
+    value: str = Field(max_length=2000)
+    is_secret: bool = False
+
+
+class AppVariableOut(ORMModel):
+    id: str
+    key: str
+    value: str
+    is_secret: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class SessionOut(ORMModel):
+    id: str
+    application_id: str
+    license_key_id: str
+    key_string: str | None = None
+    device_id: str
+    app_version: str | None = None
+    status: SessionStatus
+    created_at: datetime
+    expires_at: datetime
+    last_seen_at: datetime
+    last_heartbeat_at: datetime | None = None
 
 
 class KeyCreate(BaseModel):
@@ -74,6 +126,7 @@ class KeyOut(ORMModel):
     id: str
     key_string: str
     application_id: str
+    application_app_id: str | None = None
     application_name: str | None = None
     label: str | None = None
     status: KeyStatus
@@ -101,18 +154,27 @@ class KeyStatusResponse(BaseModel):
     expires_at: datetime | None = None
     device_limit: int | None = None
     device_count: int = 0
+    required_version: str | None = None
+    update_url: str | None = None
     reason: str
 
 
 class AppVerifyRequest(BaseModel):
     app_id: str = Field(min_length=1, max_length=100)
     app_secret: str | None = Field(default=None, max_length=128)
+    app_version: str | None = Field(default=None, max_length=64)
 
 
 class AppVerifyResponse(BaseModel):
     valid: bool
     application_id: str | None = None
     name: str | None = None
+    version: str | None = None
+    enforce_version: bool = True
+    required_version: str | None = None
+    update_url: str | None = None
+    heartbeat_interval_sec: int | None = None
+    signing_public_key: str | None = None
     reason: str
 
 
@@ -124,28 +186,72 @@ class UserAuthRequest(BaseModel):
     device_id: str = Field(min_length=1, max_length=255)
     platform: str | None = Field(default=None, max_length=64)
     app_version: str | None = Field(default=None, max_length=64)
+    client_nonce: str | None = Field(default=None, max_length=128)
 
 
 class UserAuthResponse(BaseModel):
     session_token: str
     expires_at: datetime
     application_id: str
+    app_id: str | None = None
     license_key_id: str
     device_id: str
+    app_version: str | None = None
+    heartbeat_interval_sec: int = 30
+    server_time: int = 0
+    nonce: str | None = None
+    signature: str | None = None
+    variables: dict[str, str] = Field(default_factory=dict)
     reason: str = "AUTH_OK"
 
 
 class SessionValidateRequest(BaseModel):
     session_token: str = Field(min_length=1, max_length=200)
+    app_version: str | None = Field(default=None, max_length=64)
+    device_id: str | None = Field(default=None, max_length=255)
+    client_nonce: str | None = Field(default=None, max_length=128)
 
 
 class SessionValidateResponse(BaseModel):
     valid: bool
     application_id: str | None = None
+    app_id: str | None = None
     license_key_id: str | None = None
     device_id: str | None = None
     expires_at: datetime | None = None
+    app_version: str | None = None
+    required_version: str | None = None
+    update_url: str | None = None
+    server_time: int | None = None
+    nonce: str | None = None
+    signature: str | None = None
     reason: str
+
+
+class HeartbeatRequest(BaseModel):
+    app_id: str = Field(min_length=1, max_length=100)
+    app_secret: str | None = Field(default=None, max_length=128)
+    session_token: str = Field(min_length=1, max_length=200)
+    device_id: str = Field(min_length=1, max_length=255)
+    app_version: str | None = Field(default=None, max_length=64)
+    client_nonce: str | None = Field(default=None, max_length=128)
+
+
+class HeartbeatResponse(BaseModel):
+    valid: bool
+    reason: str
+    app_id: str | None = None
+    application_id: str | None = None
+    device_id: str | None = None
+    app_version: str | None = None
+    required_version: str | None = None
+    update_url: str | None = None
+    heartbeat_interval_sec: int = 30
+    server_time: int = 0
+    nonce: str | None = None
+    signature: str | None = None
+    variables: dict[str, str] = Field(default_factory=dict)
+    expires_at: datetime | None = None
 
 
 class DeviceValidateRequest(BaseModel):
@@ -159,6 +265,8 @@ class DeviceValidateResponse(BaseModel):
     valid: bool
     application_id: str | None = None
     device_id: str | None = None
+    required_version: str | None = None
+    update_url: str | None = None
     reason: str
 
 

@@ -3,32 +3,55 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_audit
 from app.config import settings
 from app.db import get_db
 from app.deps import require_admin
-from app.models import Admin, Application, AuditLog, Device, KeyStatus, LicenseKey
+from app.models import (
+    Admin,
+    Application,
+    AppVariable,
+    AuditLog,
+    Device,
+    KeyStatus,
+    LicenseKey,
+    Session,
+    SessionStatus,
+)
 from app.schemas import (
     ApplicationCreate,
     ApplicationOut,
+    ApplicationUpdate,
+    AppVariableOut,
+    AppVariableUpsert,
     AuditLogOut,
     CredentialsOut,
     KeyCreate,
     KeyOut,
     KeyStatusUpdate,
     MessageResponse,
+    SessionOut,
 )
 from app.security import (
     derive_app_secret,
     derive_product_id,
     derive_public_key,
+    derive_signing_public_key_hex,
     generate_app_id,
     generate_key_string,
 )
-from app.service import application_to_out, duration_to_expiry, find_application, find_key, key_to_out
+from app.service import (
+    application_to_out,
+    as_aware,
+    duration_to_expiry,
+    find_application,
+    find_key,
+    key_to_out,
+    utcnow,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -37,18 +60,64 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 async def list_applications(
     db: AsyncSession = Depends(get_db), admin: Admin = Depends(require_admin)
 ) -> list[ApplicationOut]:
-    result = await db.execute(
-        select(Application, func.count(LicenseKey.id).label("key_count"))
-        .outerjoin(LicenseKey, LicenseKey.application_id == Application.id)
-        .group_by(Application.id)
-        .order_by(Application.created_at.desc())
+    apps_result = await db.execute(select(Application).order_by(Application.created_at.desc()))
+    apps = apps_result.scalars().all()
+    if not apps:
+        return []
+
+    key_counts = dict(
+        (
+            await db.execute(
+                select(LicenseKey.application_id, func.count(LicenseKey.id)).group_by(
+                    LicenseKey.application_id
+                )
+            )
+        ).all()
     )
-    output: list[ApplicationOut] = []
-    for app, count in result.all():
-        item = await application_to_out(db, app)
-        item.key_count = int(count or 0)
-        output.append(item)
-    return output
+    active_key_counts = dict(
+        (
+            await db.execute(
+                select(LicenseKey.application_id, func.count(LicenseKey.id))
+                .where(LicenseKey.status == KeyStatus.active)
+                .group_by(LicenseKey.application_id)
+            )
+        ).all()
+    )
+    active_session_counts = dict(
+        (
+            await db.execute(
+                select(Session.application_id, func.count(Session.id))
+                .where(Session.status == SessionStatus.active, Session.expires_at > utcnow())
+                .group_by(Session.application_id)
+            )
+        ).all()
+    )
+    device_counts = dict(
+        (
+            await db.execute(
+                select(Device.application_id, func.count(Device.id)).group_by(Device.application_id)
+            )
+        ).all()
+    )
+
+    return [
+        ApplicationOut(
+            id=str(app.id),
+            app_id=app.app_id,
+            name=app.name,
+            version=app.version,
+            enforce_version=app.enforce_version,
+            update_url=app.update_url,
+            heartbeat_interval_sec=app.heartbeat_interval_sec,
+            is_active=app.is_active,
+            created_at=app.created_at,
+            key_count=int(key_counts.get(app.id, 0) or 0),
+            active_key_count=int(active_key_counts.get(app.id, 0) or 0),
+            active_session_count=int(active_session_counts.get(app.id, 0) or 0),
+            device_count=int(device_counts.get(app.id, 0) or 0),
+        )
+        for app in apps
+    ]
 
 
 @router.post("/applications", response_model=ApplicationOut, status_code=status.HTTP_201_CREATED)
@@ -66,7 +135,15 @@ async def create_application(
     else:
         raise HTTPException(status_code=500, detail="Could not generate unique APP_ID")
 
-    app = Application(app_id=app_id, name=payload.name.strip(), owner_admin_id=admin.id)
+    app = Application(
+        app_id=app_id,
+        name=payload.name.strip(),
+        owner_admin_id=admin.id,
+        version=payload.version.strip() or "1.0.0",
+        enforce_version=payload.enforce_version,
+        update_url=payload.update_url.strip() if payload.update_url else None,
+        heartbeat_interval_sec=payload.heartbeat_interval_sec,
+    )
     db.add(app)
     await db.flush()
     await log_audit(
@@ -74,7 +151,7 @@ async def create_application(
         action="application.create",
         target_type="application",
         target_id=app.app_id,
-        details={"name": app.name},
+        details={"name": app.name, "version": app.version, "enforce_version": app.enforce_version},
         request=request,
         admin_id=admin.id,
     )
@@ -91,6 +168,67 @@ async def get_application(
     app = await find_application(db, app_id)
     if app is None:
         raise HTTPException(status_code=404, detail="Application not found")
+    return await application_to_out(db, app)
+
+
+@router.patch("/applications/{app_id}", response_model=ApplicationOut)
+async def update_application(
+    app_id: str,
+    payload: ApplicationUpdate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> ApplicationOut:
+    app = await find_application(db, app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    changes: dict[str, object] = {}
+    if payload.name is not None:
+        cleaned_name = payload.name.strip()
+        if not cleaned_name:
+            raise HTTPException(status_code=422, detail="Application name cannot be empty")
+        if cleaned_name != app.name:
+            changes["name"] = {"from": app.name, "to": cleaned_name}
+            app.name = cleaned_name
+    if payload.version is not None:
+        cleaned_ver = payload.version.strip()
+        if not cleaned_ver:
+            raise HTTPException(status_code=422, detail="Version cannot be empty")
+        if cleaned_ver != app.version:
+            changes["version"] = {"from": app.version, "to": cleaned_ver}
+            app.version = cleaned_ver
+    if payload.enforce_version is not None and payload.enforce_version != app.enforce_version:
+        changes["enforce_version"] = {"from": app.enforce_version, "to": payload.enforce_version}
+        app.enforce_version = payload.enforce_version
+    if payload.is_active is not None and payload.is_active != app.is_active:
+        changes["is_active"] = {"from": app.is_active, "to": payload.is_active}
+        app.is_active = payload.is_active
+    if payload.update_url is not None:
+        cleaned_url = payload.update_url.strip() or None
+        if cleaned_url != app.update_url:
+            changes["update_url"] = {"from": app.update_url, "to": cleaned_url}
+            app.update_url = cleaned_url
+    if (
+        payload.heartbeat_interval_sec is not None
+        and payload.heartbeat_interval_sec != app.heartbeat_interval_sec
+    ):
+        changes["heartbeat_interval_sec"] = {
+            "from": app.heartbeat_interval_sec,
+            "to": payload.heartbeat_interval_sec,
+        }
+        app.heartbeat_interval_sec = payload.heartbeat_interval_sec
+
+    await log_audit(
+        db,
+        action="application.update",
+        target_type="application",
+        target_id=app.app_id,
+        details=changes,
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
     return await application_to_out(db, app)
 
 
@@ -119,6 +257,10 @@ async def get_credentials(
         api_url=settings.public_api_url.rstrip("/"),
         public_key=derive_public_key(app.app_id),
         product_id=derive_product_id(app.app_id),
+        signing_public_key=derive_signing_public_key_hex(app.app_id),
+        version=app.version,
+        enforce_version=app.enforce_version,
+        heartbeat_interval_sec=app.heartbeat_interval_sec,
     )
 
 
@@ -146,6 +288,168 @@ async def delete_application(
     return MessageResponse(message="Application deleted")
 
 
+@router.get("/applications/{app_id}/variables", response_model=list[AppVariableOut])
+async def list_app_variables(
+    app_id: str,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> list[AppVariableOut]:
+    app = await find_application(db, app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+    result = await db.execute(
+        select(AppVariable)
+        .where(AppVariable.application_id == app.id)
+        .order_by(AppVariable.key.asc())
+    )
+    return [AppVariableOut.model_validate(row) for row in result.scalars().all()]
+
+
+@router.put("/applications/{app_id}/variables/{var_key}", response_model=AppVariableOut)
+async def upsert_app_variable(
+    app_id: str,
+    var_key: str,
+    payload: AppVariableUpsert,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> AppVariableOut:
+    app = await find_application(db, app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+    cleaned_key = var_key.strip()
+    if not cleaned_key or len(cleaned_key) > 100:
+        raise HTTPException(status_code=422, detail="Variable key must be 1..100 characters")
+
+    result = await db.execute(
+        select(AppVariable).where(
+            AppVariable.application_id == app.id,
+            AppVariable.key == cleaned_key,
+        )
+    )
+    variable = result.scalar_one_or_none()
+    if variable is None:
+        variable = AppVariable(
+            application_id=app.id,
+            key=cleaned_key,
+            value=payload.value,
+            is_secret=payload.is_secret,
+        )
+        db.add(variable)
+    else:
+        variable.value = payload.value
+        variable.is_secret = payload.is_secret
+        variable.updated_at = utcnow()
+    await db.flush()
+    await log_audit(
+        db,
+        action="application.variable_upsert",
+        target_type="app_variable",
+        target_id=f"{app.app_id}:{cleaned_key}",
+        details={"is_secret": payload.is_secret},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    await db.refresh(variable)
+    return AppVariableOut.model_validate(variable)
+
+
+@router.delete("/applications/{app_id}/variables/{var_key}", response_model=MessageResponse)
+async def delete_app_variable(
+    app_id: str,
+    var_key: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> MessageResponse:
+    app = await find_application(db, app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+    result = await db.execute(
+        select(AppVariable).where(
+            AppVariable.application_id == app.id,
+            AppVariable.key == var_key.strip(),
+        )
+    )
+    variable = result.scalar_one_or_none()
+    if variable is None:
+        raise HTTPException(status_code=404, detail="Variable not found")
+    await db.delete(variable)
+    await log_audit(
+        db,
+        action="application.variable_delete",
+        target_type="app_variable",
+        target_id=f"{app.app_id}:{var_key.strip()}",
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return MessageResponse(message="Variable deleted")
+
+
+@router.get("/applications/{app_id}/sessions", response_model=list[SessionOut])
+async def list_app_sessions(
+    app_id: str,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> list[SessionOut]:
+    app = await find_application(db, app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+    result = await db.execute(
+        select(Session, LicenseKey.key_string)
+        .join(LicenseKey, LicenseKey.id == Session.license_key_id)
+        .where(Session.application_id == app.id)
+        .order_by(Session.last_seen_at.desc())
+        .limit(100)
+    )
+    return [
+        SessionOut(
+            id=str(session.id),
+            application_id=str(session.application_id),
+            license_key_id=str(session.license_key_id),
+            key_string=key_string,
+            device_id=session.device_id,
+            app_version=session.app_version,
+            status=session.status,
+            created_at=session.created_at,
+            expires_at=session.expires_at,
+            last_seen_at=session.last_seen_at,
+            last_heartbeat_at=as_aware(session.last_heartbeat_at),
+        )
+        for session, key_string in result.all()
+    ]
+
+
+@router.delete("/sessions/{session_id}", response_model=MessageResponse)
+async def revoke_session(
+    session_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> MessageResponse:
+    try:
+        uid = UUID(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Session not found") from exc
+    session = await db.get(Session, uid)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    session.status = SessionStatus.revoked
+    await log_audit(
+        db,
+        action="session.revoke",
+        target_type="session",
+        target_id=str(session.id),
+        details={"device_id": session.device_id},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return MessageResponse(message="Session revoked")
+
+
 @router.get("/keys", response_model=list[KeyOut])
 async def list_keys(
     application_id: str | None = None,
@@ -153,10 +457,15 @@ async def list_keys(
     admin: Admin = Depends(require_admin),
 ) -> list[KeyOut]:
     query = (
-        select(LicenseKey, Application.name, func.count(Device.id).label("device_count"))
+        select(
+            LicenseKey,
+            Application.app_id,
+            Application.name,
+            func.count(Device.id).label("device_count"),
+        )
         .join(Application, Application.id == LicenseKey.application_id)
         .outerjoin(Device, Device.license_key_id == LicenseKey.id)
-        .group_by(LicenseKey.id, Application.name)
+        .group_by(LicenseKey.id, Application.app_id, Application.name)
     )
     if application_id:
         app = await find_application(db, application_id)
@@ -165,13 +474,24 @@ async def list_keys(
         query = query.where(LicenseKey.application_id == app.id)
     query = query.order_by(LicenseKey.created_at.desc())
     result = await db.execute(query)
-    output: list[KeyOut] = []
-    for key, app_name, device_count in result.all():
-        item = await key_to_out(db, key)
-        item.application_name = app_name
-        item.device_count = int(device_count or 0)
-        output.append(item)
-    return output
+    return [
+        KeyOut(
+            id=str(key.id),
+            key_string=key.key_string,
+            application_id=str(key.application_id),
+            application_app_id=app_public_id,
+            application_name=app_name,
+            label=key.label,
+            status=key.status,
+            expires_at=as_aware(key.expires_at),
+            device_limit=key.device_limit,
+            created_at=key.created_at,
+            activated_at=as_aware(key.activated_at),
+            last_used_at=as_aware(key.last_used_at),
+            device_count=int(device_count or 0),
+        )
+        for key, app_public_id, app_name, device_count in result.all()
+    ]
 
 
 @router.post("/keys", response_model=KeyOut, status_code=status.HTTP_201_CREATED)
@@ -231,6 +551,37 @@ async def update_key_status(
         target_type="license_key",
         target_id=key.key_string,
         details={"from": previous, "to": payload.status},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return await key_to_out(db, key)
+
+
+@router.post("/keys/{key_id}/reset-hwid", response_model=KeyOut)
+async def reset_key_hwid(
+    key_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> KeyOut:
+    key = await find_key(db, key_id)
+    if key is None:
+        raise HTTPException(status_code=404, detail="Key not found")
+    await db.execute(delete(Device).where(Device.license_key_id == key.id))
+    sessions_result = await db.execute(
+        select(Session).where(
+            Session.license_key_id == key.id,
+            Session.status == SessionStatus.active,
+        )
+    )
+    for session in sessions_result.scalars().all():
+        session.status = SessionStatus.revoked
+    await log_audit(
+        db,
+        action="key.reset_hwid",
+        target_type="license_key",
+        target_id=key.key_string,
         request=request,
         admin_id=admin.id,
     )

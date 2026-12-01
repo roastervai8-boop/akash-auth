@@ -1,8 +1,18 @@
 "use client";
 
-import { useState } from "react";
-import { Cpu, ExternalLink, Globe, KeyRound, LayoutGrid, Link2, ShieldCheck, Terminal } from "lucide-react";
-import { BASE_URL } from "@/lib/api";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Activity,
+  Cpu,
+  ExternalLink,
+  KeyRound,
+  LayoutGrid,
+  Link2,
+  Lock,
+  ShieldCheck,
+  Terminal,
+} from "lucide-react";
+import { BASE_URL, listApplications, type Application } from "@/lib/api";
 import { ToastProvider } from "@/components/Toast";
 import { LoginGate } from "@/components/LoginGate";
 import { ApplicationsPanel } from "@/components/ApplicationsPanel";
@@ -12,39 +22,89 @@ import { cn } from "@/lib/utils";
 type Tab = "applications" | "keys";
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof LayoutGrid }> = [
-  { id: "applications", label: "Applications", icon: LayoutGrid },
-  { id: "keys", label: "Create Key", icon: KeyRound },
+  { id: "applications", label: "Applications & Version Control", icon: LayoutGrid },
+  { id: "keys", label: "License Keys", icon: KeyRound },
 ];
 
 function Dashboard() {
   const [tab, setTab] = useState<Tab>("applications");
   const [protocolOpen, setProtocolOpen] = useState(false);
+  const [apps, setApps] = useState<Application[]>([]);
+
+  const refreshStats = useCallback(async () => {
+    try {
+      setApps(await listApplications());
+    } catch {
+      // Panels display API errors directly.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshStats();
+  }, [refreshStats]);
+
+  const totalKeys = apps.reduce((sum, app) => sum + app.key_count, 0);
+  const activeSessions = apps.reduce((sum, app) => sum + app.active_session_count, 0);
+  const versionLockedApps = apps.filter((app) => app.enforce_version).length;
 
   return (
-    <main className="mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
-      <div className="animate-fade-in-up">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-blue-500 shadow-lg shadow-violet-500/20">
-            <ShieldCheck className="h-6 w-6 text-white" />
+    <main className="mx-auto max-w-7xl px-4 pb-16 pt-8 sm:px-6 lg:px-8">
+      <div className="animate-fade-in-up flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 via-indigo-500 to-blue-500 shadow-lg shadow-violet-500/25">
+              <ShieldCheck className="h-6 w-6 text-white" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                  AKASH AUTH
+                </h1>
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                  VPS Security v2
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-slate-400">
+                Server-authoritative licensing, Ed25519 signed proofs, and live version enforcement.
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">AKASH AUTH</h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Universal license authentication for every application.
-            </p>
+
+          <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-400">
+            <span className="inline-flex items-center gap-2">
+              <Lock className="h-3.5 w-3.5 text-violet-400" /> Ed25519 signed responses
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <Activity className="h-3.5 w-3.5 text-emerald-400" /> Continuous main-page scan
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <Link2 className="h-3.5 w-3.5 text-blue-400" /> Strict HWID binding
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <Cpu className="h-3.5 w-3.5 text-indigo-400" /> AI-readable protocol
+            </span>
           </div>
         </div>
 
-        <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-500">
-          <span className="inline-flex items-center gap-2">
-            <Globe className="h-3.5 w-3.5 text-violet-400" /> Server-side validation
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <Link2 className="h-3.5 w-3.5 text-blue-400" /> Device binding
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <Cpu className="h-3.5 w-3.5 text-indigo-400" /> AI-readable protocol
-          </span>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="glass-subtle rounded-xl px-4 py-3">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">Applications</div>
+            <div className="mt-1 text-xl font-semibold text-white">{apps.length}</div>
+          </div>
+          <div className="glass-subtle rounded-xl px-4 py-3">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">Total Keys</div>
+            <div className="mt-1 text-xl font-semibold text-white">{totalKeys}</div>
+          </div>
+          <div className="glass-subtle rounded-xl px-4 py-3">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">Online Now</div>
+            <div className="mt-1 text-xl font-semibold text-emerald-300">{activeSessions}</div>
+          </div>
+          <div className="glass-subtle rounded-xl px-4 py-3">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">Version Lock</div>
+            <div className="mt-1 text-xl font-semibold text-violet-300">
+              {versionLockedApps}/{apps.length}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -61,7 +121,7 @@ function Dashboard() {
                 "-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition",
                 active
                   ? "border-violet-500 text-white"
-                  : "border-transparent text-slate-500 hover:text-slate-300",
+                  : "border-transparent text-slate-400 hover:text-slate-200",
               )}
             >
               <Icon className="h-4 w-4" />
@@ -71,8 +131,12 @@ function Dashboard() {
         })}
       </nav>
 
-      <div className="mt-8">
-        {tab === "applications" ? <ApplicationsPanel /> : <KeysPanel />}
+      <div className="mt-7">
+        {tab === "applications" ? (
+          <ApplicationsPanel onStatsChanged={() => void refreshStats()} />
+        ) : (
+          <KeysPanel />
+        )}
       </div>
 
       <div className="glass mt-10 overflow-hidden rounded-2xl">
@@ -84,29 +148,46 @@ function Dashboard() {
           <div className="flex items-center gap-3">
             <Terminal className="h-4 w-4 text-violet-300" />
             <div>
-              <div className="text-sm font-semibold text-white">Protocol for AI agents</div>
+              <div className="text-sm font-semibold text-white">
+                Anti-Bypass Integration Protocol & Manifest
+              </div>
               <div className="mt-0.5 text-xs text-slate-400">
-                Machine-readable integration contract for C++, C#, Android, Python and more.
+                Ed25519 challenge-response, version enforcement, server variables, and main-page heartbeat loop.
               </div>
             </div>
           </div>
-          <span className="text-xs text-slate-500">{protocolOpen ? "Hide" : "Read"}</span>
+          <span className="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-slate-300">
+            {protocolOpen ? "Hide" : "Read"}
+          </span>
         </button>
         {protocolOpen && (
           <div className="animate-fade-in border-t border-white/8 px-6 py-5 text-sm leading-relaxed text-slate-400">
             <p>
-              Give your credentials to an AI coding agent and ask it to fetch{" "}
+              Give your application&apos;s <code className="text-violet-200">APP_ID</code>,{" "}
+              <code className="text-violet-200">SIGNING_PUBLIC_KEY</code>, and{" "}
+              <code className="text-violet-200">REQUIRED_VERSION</code> to your AI coding agent and
+              point it to{" "}
               <code className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-xs text-violet-200">
                 {BASE_URL}/api/integration/manifest
               </code>
-              . The manifest defines initialization, license verification, user authentication,
-              session and device validation, reason codes and per-language guidance.
+              .
             </p>
-            <p className="mt-3">
-              Credentials identify the application; they do not modify source code by themselves.
-              The agent implements the REST calls in your project. APP_SECRET belongs on a trusted
-              server only.
-            </p>
+            <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs text-slate-300">
+              <li>
+                <strong>Version lock:</strong> Changing an app&apos;s version in the dashboard immediately
+                rejects old <code>.exe</code> builds at login and on their next main-page heartbeat scan.
+              </li>
+              <li>
+                <strong>Anti-login-removal:</strong> Keep critical runtime settings in{" "}
+                <em>Server Variables</em> and require a valid Ed25519-signed session from{" "}
+                <code>/api/sdk/auth/login</code> before opening the main page.
+              </li>
+              <li>
+                <strong>Continuous main-page scan:</strong> Poll{" "}
+                <code>/api/sdk/auth/heartbeat</code> every <code>heartbeat_interval_sec</code> seconds
+                with a fresh <code>client_nonce</code> and verify the Ed25519 signature.
+              </li>
+            </ul>
             <a
               href={`${BASE_URL}/api/docs/integration.json`}
               target="_blank"

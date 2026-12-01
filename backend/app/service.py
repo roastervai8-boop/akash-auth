@@ -8,7 +8,15 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models import Application, Device, KeyStatus, LicenseKey, Session, SessionStatus
+from app.models import (
+    Application,
+    AppVariable,
+    Device,
+    KeyStatus,
+    LicenseKey,
+    Session,
+    SessionStatus,
+)
 from app.schemas import ApplicationOut, KeyOut
 
 
@@ -40,6 +48,20 @@ def duration_to_expiry(duration: str) -> datetime | None:
     return utcnow() + timedelta(days=days[duration])
 
 
+def check_app_version(
+    app: Application, app_version: str | None, *, require_if_enforced: bool = False
+) -> str | None:
+    """Validate client version against Application.version when enforcement is active."""
+    if not app.enforce_version:
+        return None
+    cleaned = app_version.strip() if app_version else ""
+    if not cleaned:
+        return "VERSION_REQUIRED" if require_if_enforced else None
+    if cleaned != app.version:
+        return "OUTDATED_VERSION"
+    return None
+
+
 async def find_application(db: AsyncSession, identifier: str) -> Application | None:
     result = await db.execute(select(Application).where(Application.app_id == identifier))
     app = result.scalar_one_or_none()
@@ -66,17 +88,59 @@ async def find_key(db: AsyncSession, identifier: str) -> LicenseKey | None:
 
 
 async def application_to_out(db: AsyncSession, app: Application) -> ApplicationOut:
-    count_result = await db.execute(
-        select(func.count(LicenseKey.id)).where(LicenseKey.application_id == app.id)
+    key_count = int(
+        (
+            await db.execute(
+                select(func.count(LicenseKey.id)).where(LicenseKey.application_id == app.id)
+            )
+        ).scalar_one()
+        or 0
     )
-    count = int(count_result.scalar_one() or 0)
+    active_key_count = int(
+        (
+            await db.execute(
+                select(func.count(LicenseKey.id)).where(
+                    LicenseKey.application_id == app.id,
+                    LicenseKey.status == KeyStatus.active,
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    active_session_count = int(
+        (
+            await db.execute(
+                select(func.count(Session.id)).where(
+                    Session.application_id == app.id,
+                    Session.status == SessionStatus.active,
+                    Session.expires_at > utcnow(),
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    device_count = int(
+        (
+            await db.execute(
+                select(func.count(Device.id)).where(Device.application_id == app.id)
+            )
+        ).scalar_one()
+        or 0
+    )
     return ApplicationOut(
         id=str(app.id),
         app_id=app.app_id,
         name=app.name,
+        version=app.version,
+        enforce_version=app.enforce_version,
+        update_url=app.update_url,
+        heartbeat_interval_sec=app.heartbeat_interval_sec,
         is_active=app.is_active,
         created_at=app.created_at,
-        key_count=count,
+        key_count=key_count,
+        active_key_count=active_key_count,
+        active_session_count=active_session_count,
+        device_count=device_count,
     )
 
 
@@ -89,6 +153,7 @@ async def key_to_out(db: AsyncSession, key: LicenseKey) -> KeyOut:
         id=str(key.id),
         key_string=key.key_string,
         application_id=str(key.application_id),
+        application_app_id=app.app_id if app else None,
         application_name=app.name if app else None,
         label=key.label,
         status=key.status,
@@ -99,6 +164,15 @@ async def key_to_out(db: AsyncSession, key: LicenseKey) -> KeyOut:
         last_used_at=as_aware(key.last_used_at),
         device_count=int(count_result.scalar_one() or 0),
     )
+
+
+async def get_app_variables_dict(db: AsyncSession, application_id: UUID) -> dict[str, str]:
+    result = await db.execute(
+        select(AppVariable)
+        .where(AppVariable.application_id == application_id)
+        .order_by(AppVariable.key.asc())
+    )
+    return {row.key: row.value for row in result.scalars().all()}
 
 
 @dataclass
@@ -122,6 +196,7 @@ async def validate_license(
     platform: str | None = None,
     app_version: str | None = None,
     bind_device: bool = False,
+    require_version: bool = False,
     commit: bool = False,
 ) -> LicenseValidation:
     app = await find_application(db, app_id)
@@ -134,6 +209,10 @@ async def validate_license(
 
         if not verify_app_secret(app.app_id, app_secret):
             return LicenseValidation(None, app, "APP_SECRET_INVALID")
+
+    version_error = check_app_version(app, app_version, require_if_enforced=require_version)
+    if version_error is not None:
+        return LicenseValidation(None, app, version_error)
 
     result = await db.execute(select(LicenseKey).where(LicenseKey.key_string == key_string))
     key = result.scalar_one_or_none()
@@ -200,33 +279,89 @@ async def validate_license(
 @dataclass
 class SessionValidation:
     session: Session | None
+    application: Application | None
+    license_key: LicenseKey | None
     reason: str
 
 
 async def validate_session(
-    db: AsyncSession, token: str, touch: bool = False, commit: bool = False
+    db: AsyncSession,
+    token: str,
+    *,
+    app_id: str | None = None,
+    device_id: str | None = None,
+    app_version: str | None = None,
+    require_version: bool = False,
+    touch: bool = False,
+    is_heartbeat: bool = False,
+    commit: bool = False,
 ) -> SessionValidation:
     from app.security import hash_token
 
     result = await db.execute(select(Session).where(Session.token_hash == hash_token(token)))
     session = result.scalar_one_or_none()
     if session is None:
-        return SessionValidation(None, "SESSION_INVALID")
+        return SessionValidation(None, None, None, "SESSION_INVALID")
+
+    app = await db.get(Application, session.application_id)
+    if app is None:
+        return SessionValidation(session, None, None, "INVALID_APP")
+    if app_id is not None and app.app_id != app_id and str(app.id) != app_id:
+        return SessionValidation(session, app, None, "KEY_APP_MISMATCH")
+    if not app.is_active:
+        return SessionValidation(session, app, None, "APP_DISABLED")
+
     if session.status == SessionStatus.revoked:
-        return SessionValidation(session, "SESSION_REVOKED")
+        return SessionValidation(session, app, None, "SESSION_REVOKED")
     if session.status == SessionStatus.expired or is_expired(session.expires_at):
         session.status = SessionStatus.expired
         if commit:
             await db.commit()
-        return SessionValidation(session, "SESSION_EXPIRED")
+        return SessionValidation(session, app, None, "SESSION_EXPIRED")
+
+    if device_id is not None and session.device_id != device_id:
+        return SessionValidation(session, app, None, "DEVICE_MISMATCH")
+
+    # Check both the incoming app_version and the version the session logged in with.
+    version_error = check_app_version(app, app_version, require_if_enforced=require_version)
+    if version_error is not None:
+        return SessionValidation(session, app, None, version_error)
+    if app.enforce_version and session.app_version and session.app_version != app.version:
+        return SessionValidation(session, app, None, "OUTDATED_VERSION")
+
     key = await db.get(LicenseKey, session.license_key_id)
-    if key is None or key.status != KeyStatus.active or is_expired(key.expires_at):
-        return SessionValidation(session, "KEY_NOW_INVALID")
+    if key is None:
+        return SessionValidation(session, app, None, "KEY_NOW_INVALID")
+    if key.status == KeyStatus.banned:
+        return SessionValidation(session, app, key, "KEY_BANNED")
+    if key.status != KeyStatus.active:
+        return SessionValidation(session, app, key, "KEY_NOW_INVALID")
+    if is_expired(key.expires_at):
+        return SessionValidation(session, app, key, "KEY_EXPIRED")
+
+    device_result = await db.execute(
+        select(Device).where(
+            Device.application_id == app.id,
+            Device.device_id == session.device_id,
+        )
+    )
+    device = device_result.scalar_one_or_none()
+    if device is not None and not device.is_active:
+        return SessionValidation(session, app, key, "DEVICE_BANNED")
+
     if touch:
-        session.last_seen_at = utcnow()
+        now = utcnow()
+        session.last_seen_at = now
+        if is_heartbeat:
+            session.last_heartbeat_at = now
+        key.last_used_at = now
+        if device is not None:
+            device.last_seen_at = now
+            if app_version:
+                device.app_version = app_version.strip()[:64]
         if commit:
             await db.commit()
-    return SessionValidation(session, "OK")
+    return SessionValidation(session, app, key, "OK")
 
 
 async def session_expiry_for(key: LicenseKey) -> datetime:

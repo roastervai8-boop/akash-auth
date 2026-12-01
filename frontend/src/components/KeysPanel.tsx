@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, KeyRound, Loader2, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, Copy, KeyRound, Loader2, Plus, Search } from "lucide-react";
 import {
   createKey,
   listApplications,
@@ -11,7 +11,7 @@ import {
   type CreateKeyInput,
   type KeyRecord,
 } from "@/lib/api";
-import { copyToClipboard } from "@/lib/utils";
+import { cn, copyToClipboard } from "@/lib/utils";
 import { useToast } from "@/components/Toast";
 import { KeysTable } from "@/components/KeysTable";
 
@@ -24,13 +24,17 @@ const DURATIONS: Array<{ value: CreateKeyInput["duration"]; label: string }> = [
   { value: "lifetime", label: "Lifetime" },
 ];
 
+type StatusFilter = "all" | KeyRecord["status"];
+
 export function KeysPanel() {
   const { success, error: toastError } = useToast();
   const [applications, setApplications] = useState<Application[]>([]);
   const [keys, setKeys] = useState<KeyRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
-  const [filter, setFilter] = useState("");
+  const [appFilter, setAppFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [newKey, setNewKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
   const [form, setForm] = useState({
@@ -100,24 +104,40 @@ export function KeysPanel() {
     }
   };
 
-  const visibleKeys = filter ? keys.filter((key) => key.application_id === filter) : keys;
+  const visibleKeys = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return keys.filter((key) => {
+      if (appFilter && key.application_id !== appFilter && key.application_app_id !== appFilter) {
+        return false;
+      }
+      if (statusFilter !== "all" && key.status !== statusFilter) {
+        return false;
+      }
+      if (!query) return true;
+      return (
+        key.key_string.toLowerCase().includes(query) ||
+        (key.label ?? "").toLowerCase().includes(query) ||
+        (key.application_name ?? "").toLowerCase().includes(query)
+      );
+    });
+  }, [keys, appFilter, statusFilter, searchQuery]);
 
   return (
     <section className="space-y-6">
       <div className="glass rounded-2xl p-6">
-        <div className="mb-4 flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/12 text-blue-300">
+        <div className="mb-5 flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-300 ring-1 ring-blue-500/20">
             <KeyRound className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-white">Create Key</h2>
+            <h2 className="text-base font-semibold text-white">Generate License Key</h2>
             <p className="text-xs text-slate-400">
-              Keys are generated, stored server-side and scoped to one application.
+              Keys are stored server-side, scoped to a single application, and hardware-bound on first login.
             </p>
           </div>
         </div>
 
-        <form onSubmit={handleGenerate} className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+        <form onSubmit={handleGenerate} className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
           <div className="xl:col-span-2">
             <label className="mb-1.5 block text-xs font-medium text-slate-300">Application</label>
             <select
@@ -131,7 +151,7 @@ export function KeysPanel() {
               </option>
               {applications.map((app) => (
                 <option key={app.id} value={app.app_id}>
-                  {app.name} — {app.app_id}
+                  {app.name} (v{app.version})
                 </option>
               ))}
             </select>
@@ -168,22 +188,25 @@ export function KeysPanel() {
               }
             />
           </div>
-          <div className="flex items-end gap-2">
-            <input
-              className="input-field"
-              placeholder="Label (optional)"
-              maxLength={120}
-              value={form.label}
-              onChange={(event) => setForm((current) => ({ ...current, label: event.target.value }))}
-            />
-            <button
-              type="submit"
-              disabled={generating || applications.length === 0}
-              className="btn-primary inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium"
-            >
-              {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-              {generating ? "Generating..." : "Generate Key"}
-            </button>
+          <div className="xl:col-span-2">
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">Label & Action</label>
+            <div className="flex gap-2">
+              <input
+                className="input-field"
+                placeholder="Customer / label (optional)"
+                maxLength={120}
+                value={form.label}
+                onChange={(event) => setForm((current) => ({ ...current, label: event.target.value }))}
+              />
+              <button
+                type="submit"
+                disabled={generating || applications.length === 0}
+                className="btn-primary inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium"
+              >
+                {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                {generating ? "Generating..." : "Generate"}
+              </button>
+            </div>
           </div>
         </form>
       </div>
@@ -192,7 +215,7 @@ export function KeysPanel() {
         <div className="glass animate-fade-in flex flex-col gap-3 rounded-2xl border-emerald-500/30 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="text-xs font-semibold uppercase tracking-widest text-emerald-300">
-              New license key
+              New license key generated
             </div>
             <div className="mt-2 break-all font-mono text-base text-white">{newKey}</div>
           </div>
@@ -201,32 +224,66 @@ export function KeysPanel() {
             onClick={() => void handleCopyNewKey()}
             className="btn-secondary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm"
           >
-            {copiedKey ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            {copiedKey ? <Check className="h-4 w-4 text-emerald-300" /> : <Copy className="h-4 w-4" />}
             {copiedKey ? "Copied" : "Copy Key"}
           </button>
         </div>
       )}
 
       <div className="glass rounded-2xl p-6">
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h3 className="text-base font-semibold text-white">License Keys</h3>
+            <h3 className="text-base font-semibold text-white">
+              License Keys{" "}
+              <span className="ml-1.5 rounded-full bg-white/8 px-2 py-0.5 text-xs font-normal text-slate-300">
+                {visibleKeys.length}
+              </span>
+            </h3>
             <p className="mt-1 text-xs text-slate-400">
-              Activate, deactivate, ban or delete keys from the table.
+              Filter by application, reset HWID bindings, activate, deactivate, ban, or delete keys.
             </p>
           </div>
-          <select
-            className="input-field sm:max-w-xs"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          >
-            <option value="">All applications</option>
-            {applications.map((app) => (
-              <option key={app.id} value={app.app_id}>
-                {app.name}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative min-w-[200px] flex-1 sm:flex-initial">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <input
+                className="input-field pl-9 text-xs"
+                placeholder="Search key or label..."
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+              />
+            </div>
+            <select
+              className="input-field sm:w-56"
+              value={appFilter}
+              onChange={(event) => setAppFilter(event.target.value)}
+            >
+              <option value="">All applications ({keys.length})</option>
+              {applications.map((app) => (
+                <option key={app.id} value={app.id}>
+                  {app.name} ({app.key_count})
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="mb-4 flex flex-wrap gap-1.5">
+          {(["all", "active", "inactive", "banned"] as const).map((status) => (
+            <button
+              key={status}
+              type="button"
+              onClick={() => setStatusFilter(status)}
+              className={cn(
+                "rounded-lg border px-3 py-1.5 text-xs font-medium capitalize transition",
+                statusFilter === status
+                  ? "border-violet-500/40 bg-violet-500/15 text-white"
+                  : "border-white/8 bg-white/[0.02] text-slate-400 hover:text-slate-200",
+              )}
+            >
+              {status}
+            </button>
+          ))}
         </div>
 
         {loading ? (

@@ -57,6 +57,10 @@ class Application(Base):
     owner_admin_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("admins.id", ondelete="CASCADE"), nullable=False
     )
+    version: Mapped[str] = mapped_column(String(64), default="1.0.0", server_default="1.0.0", nullable=False)
+    enforce_version: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    update_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    heartbeat_interval_sec: Mapped[int] = mapped_column(Integer, default=30, server_default="30", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -70,6 +74,9 @@ class Application(Base):
         back_populates="application", cascade="all, delete-orphan", passive_deletes=True
     )
     sessions: Mapped[list["Session"]] = relationship(
+        back_populates="application", cascade="all, delete-orphan", passive_deletes=True
+    )
+    variables: Mapped[list["AppVariable"]] = relationship(
         back_populates="application", cascade="all, delete-orphan", passive_deletes=True
     )
 
@@ -157,6 +164,7 @@ class Session(Base):
         nullable=False,
     )
     device_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    app_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     status: Mapped[SessionStatus] = mapped_column(
         Enum(SessionStatus, name="session_status"), default=SessionStatus.active, nullable=False
@@ -168,9 +176,35 @@ class Session(Base):
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     application: Mapped["Application"] = relationship(back_populates="sessions")
     license_key: Mapped["LicenseKey"] = relationship(back_populates="sessions")
+
+
+class AppVariable(Base):
+    __tablename__ = "app_variables"
+    __table_args__ = (
+        Index("ix_app_variables_app_key", "application_id", "key", unique=True),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    application_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("applications.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    key: Mapped[str] = mapped_column(String(100), nullable=False)
+    value: Mapped[str] = mapped_column(String(2000), nullable=False)
+    is_secret: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    application: Mapped["Application"] = relationship(back_populates="variables")
 
 
 class AuditLog(Base):
@@ -193,6 +227,7 @@ class AuditLog(Base):
 __all__ = [
     "Admin",
     "Application",
+    "AppVariable",
     "LicenseKey",
     "Device",
     "Session",

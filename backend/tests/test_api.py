@@ -6,7 +6,11 @@ from httpx import AsyncClient
 
 from app.db import get_session_factory
 from app.models import LicenseKey
-from app.security import derive_app_secret
+from app.security import (
+    build_auth_signature_message,
+    derive_app_secret,
+    verify_auth_signature,
+)
 from tests.conftest import admin_headers
 
 
@@ -190,3 +194,153 @@ async def test_expired_key_is_rejected(client: AsyncClient) -> None:
         "/api/sdk/licenses/status", json={"app_id": app_id, "key_string": key["key_string"]}
     )
     assert result.json()["reason"] == "KEY_EXPIRED"
+
+
+async def test_version_enforcement_heartbeat_variables_and_session_revoke(
+    client: AsyncClient,
+) -> None:
+    headers = await admin_headers(client)
+    app_id = await create_app(client, headers, "Versioned App")
+    key = await create_key(client, headers, app_id, "lifetime")
+
+    # Configure a server-gated variable for the main page
+    var_res = await client.put(
+        f"/api/admin/applications/{app_id}/variables/MAIN_SECRET",
+        json={"value": "server-only-payload", "is_secret": True},
+        headers=headers,
+    )
+    assert var_res.status_code == 200
+
+    creds = (
+        await client.get(f"/api/admin/applications/{app_id}/credentials", headers=headers)
+    ).json()
+    signing_pub = creds["signing_public_key"]
+
+    # Missing or outdated version at login must fail
+    no_ver = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "user",
+            "device_id": "dev-win-1",
+            "client_nonce": "nonce-1",
+        },
+    )
+    assert no_ver.status_code == 403
+    assert no_ver.json()["detail"] == "VERSION_REQUIRED"
+
+    old_ver = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "user",
+            "device_id": "dev-win-1",
+            "app_version": "0.9.0",
+            "client_nonce": "nonce-1",
+        },
+    )
+    assert old_ver.status_code == 403
+    assert old_ver.json()["detail"] == "OUTDATED_VERSION"
+
+    # Matching version 1.0.0 succeeds and returns Ed25519 signature + server variables
+    login_res = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "user",
+            "device_id": "dev-win-1",
+            "app_version": "1.0.0",
+            "client_nonce": "nonce-login",
+        },
+    )
+    assert login_res.status_code == 200, login_res.text
+    login_body = login_res.json()
+    assert login_body["variables"] == {"MAIN_SECRET": "server-only-payload"}
+    assert verify_auth_signature(
+        signing_pub,
+        build_auth_signature_message(
+            app_id=app_id,
+            app_version="1.0.0",
+            session_token=login_body["session_token"],
+            device_id="dev-win-1",
+            nonce="nonce-login",
+            server_time=login_body["server_time"],
+            status="AUTH_OK",
+        ),
+        login_body["signature"],
+    )
+
+    # Continuous main-page heartbeat succeeds while version matches
+    hb = await client.post(
+        "/api/sdk/auth/heartbeat",
+        json={
+            "app_id": app_id,
+            "session_token": login_body["session_token"],
+            "device_id": "dev-win-1",
+            "app_version": "1.0.0",
+            "client_nonce": "nonce-hb-1",
+        },
+    )
+    assert hb.status_code == 200
+    hb_body = hb.json()
+    assert hb_body["valid"] is True
+    assert hb_body["variables"] == {"MAIN_SECRET": "server-only-payload"}
+    assert verify_auth_signature(
+        signing_pub,
+        build_auth_signature_message(
+            app_id=app_id,
+            app_version="1.0.0",
+            session_token=login_body["session_token"],
+            device_id="dev-win-1",
+            nonce="nonce-hb-1",
+            server_time=hb_body["server_time"],
+            status="OK",
+        ),
+        hb_body["signature"],
+    )
+
+    # Admin bumps app version -> old exe immediately stops working on next heartbeat!
+    patch_res = await client.patch(
+        f"/api/admin/applications/{app_id}",
+        json={"version": "1.0.1", "update_url": "https://example.com/update.exe"},
+        headers=headers,
+    )
+    assert patch_res.status_code == 200
+    assert patch_res.json()["version"] == "1.0.1"
+
+    hb_after = await client.post(
+        "/api/sdk/auth/heartbeat",
+        json={
+            "app_id": app_id,
+            "session_token": login_body["session_token"],
+            "device_id": "dev-win-1",
+            "app_version": "1.0.0",
+            "client_nonce": "nonce-hb-2",
+        },
+    )
+    assert hb_after.json()["valid"] is False
+    assert hb_after.json()["reason"] == "OUTDATED_VERSION"
+    assert hb_after.json()["required_version"] == "1.0.1"
+    assert hb_after.json()["variables"] == {}
+    assert hb_after.json()["signature"] is None
+
+    # Reset HWID allows binding a new device and revokes active sessions
+    reset_res = await client.post(f"/api/admin/keys/{key['id']}/reset-hwid", headers=headers)
+    assert reset_res.status_code == 200
+    assert reset_res.json()["device_count"] == 0
+
+    new_login = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "user",
+            "device_id": "dev-win-2",
+            "app_version": "1.0.1",
+            "client_nonce": "nonce-login-2",
+        },
+    )
+    assert new_login.status_code == 200

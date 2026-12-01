@@ -13,6 +13,12 @@ from datetime import datetime, timedelta, timezone
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
 from jose import JWTError, jwt
 
 from app.config import settings
@@ -88,6 +94,54 @@ def derive_product_id(app_id: str) -> str:
 
 def verify_app_secret(app_id: str, secret: str) -> bool:
     return constant_time_equals(derive_app_secret(app_id), secret)
+
+
+def derive_signing_private_key(app_id: str) -> Ed25519PrivateKey:
+    """Derive a deterministic Ed25519 signing key per app from APP_SECRET_MASTER_KEY."""
+    seed = hmac.new(
+        settings.app_secret_master_key.encode("utf-8"),
+        f"akash-auth/ed25519/{app_id}".encode("utf-8"),
+        hashlib.sha256,
+    ).digest()
+    return Ed25519PrivateKey.from_private_bytes(seed)
+
+
+def derive_signing_public_key_hex(app_id: str) -> str:
+    """Return the 32-byte raw Ed25519 public key as 64 lowercase hex characters."""
+    pub = derive_signing_private_key(app_id).public_key()
+    return pub.public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    ).hex()
+
+
+def build_auth_signature_message(
+    *,
+    app_id: str,
+    app_version: str,
+    session_token: str,
+    device_id: str,
+    nonce: str,
+    server_time: int,
+    status: str,
+) -> str:
+    return f"{app_id}|{app_version}|{session_token}|{device_id}|{nonce}|{server_time}|{status}"
+
+
+def sign_auth_payload(app_id: str, message: str) -> str:
+    """Sign a canonical auth proof string with the app's Ed25519 private key."""
+    signature = derive_signing_private_key(app_id).sign(message.encode("utf-8"))
+    return signature.hex()
+
+
+def verify_auth_signature(signing_public_key_hex: str, message: str, signature_hex: str) -> bool:
+    """Verify an Ed25519 hex signature using the app's 32-byte hex public key."""
+    try:
+        pub = Ed25519PublicKey.from_public_bytes(bytes.fromhex(signing_public_key_hex))
+        pub.verify(bytes.fromhex(signature_hex), message.encode("utf-8"))
+        return True
+    except (ValueError, InvalidSignature):
+        return False
 
 
 def generate_app_id() -> str:

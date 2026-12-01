@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Ban, Check, Copy, Loader2, Trash2, X } from "lucide-react";
+import { Ban, Check, Copy, Loader2, RotateCcw, Trash2, X } from "lucide-react";
 import {
   deleteKey,
+  resetKeyHwid,
   updateKeyStatus,
   type ApiError,
   type KeyRecord,
@@ -18,9 +19,9 @@ interface Props {
 }
 
 const STATUS_STYLES: Record<KeyRecord["status"], string> = {
-  active: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300",
-  inactive: "border-amber-500/25 bg-amber-500/10 text-amber-300",
-  banned: "border-red-500/25 bg-red-500/10 text-red-300",
+  active: "border-emerald-500/30 bg-emerald-500/12 text-emerald-300",
+  inactive: "border-amber-500/30 bg-amber-500/12 text-amber-300",
+  banned: "border-red-500/30 bg-red-500/12 text-red-300",
 };
 
 export function KeysTable({ records, onChanged, compact = false }: Props) {
@@ -45,6 +46,11 @@ export function KeysTable({ records, onChanged, compact = false }: Props) {
     void runAction(key, () => updateKeyStatus(key.id, status), `Key marked ${status}`);
   };
 
+  const handleResetHwid = (key: KeyRecord) => {
+    if (!window.confirm(`Reset HWID / bound devices and active sessions for ${key.key_string}?`)) return;
+    void runAction(key, () => resetKeyHwid(key.id), "HWID & active sessions reset");
+  };
+
   const handleDelete = (key: KeyRecord) => {
     if (!window.confirm(`Delete key ${key.key_string}? This cannot be undone.`)) return;
     void runAction(key, () => deleteKey(key.id), "Key deleted");
@@ -60,57 +66,70 @@ export function KeysTable({ records, onChanged, compact = false }: Props) {
 
   if (records.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-slate-500">
-        No license keys yet. Generate one above.
+      <div className="rounded-xl border border-dashed border-white/10 px-4 py-10 text-center text-sm text-slate-500">
+        No matching license keys found.
       </div>
     );
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/8 bg-black/20">
-      <table className="w-full min-w-[820px] text-left text-sm">
+    <div className="overflow-x-auto rounded-xl border border-white/8 bg-black/25">
+      <table className="w-full min-w-[860px] text-left text-sm">
         <thead>
-          <tr className="border-b border-white/8 text-[10px] uppercase tracking-widest text-slate-500">
-            <th className="px-4 py-3 font-semibold">Key</th>
-            {!compact && <th className="px-4 py-3 font-semibold">App</th>}
+          <tr className="border-b border-white/8 bg-white/[0.02] text-[10px] uppercase tracking-widest text-slate-400">
+            <th className="px-4 py-3 font-semibold">License Key</th>
+            {!compact && <th className="px-4 py-3 font-semibold">Application</th>}
             <th className="px-4 py-3 font-semibold">Status</th>
             <th className="px-4 py-3 font-semibold">Expires</th>
             <th className="px-4 py-3 font-semibold">Devices</th>
+            <th className="px-4 py-3 font-semibold">Last Used</th>
             <th className="px-4 py-3 font-semibold">Created</th>
             <th className="px-4 py-3 text-right font-semibold">Actions</th>
           </tr>
         </thead>
         <tbody>
           {records.map((key) => (
-            <tr key={key.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
+            <tr key={key.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.025]">
               <td className="px-4 py-3">
                 <button
                   type="button"
                   onClick={() => void handleCopy(key)}
-                  className="group inline-flex items-center gap-2 font-mono text-xs text-slate-200 transition hover:text-white"
+                  className="group inline-flex items-center gap-2 font-mono text-xs text-slate-100 transition hover:text-white"
                   title="Copy key"
                 >
                   {key.key_string}
-                  <Copy className="h-3 w-3 text-slate-600 group-hover:text-violet-300" />
+                  <Copy className="h-3 w-3 text-slate-600 transition group-hover:text-violet-300" />
                 </button>
-                {key.label && <div className="mt-1 text-[11px] text-slate-500">{key.label}</div>}
+                {key.label && <div className="mt-1 text-[11px] text-slate-400">{key.label}</div>}
               </td>
               {!compact && (
-                <td className="px-4 py-3 text-xs text-slate-300">{key.application_name ?? "—"}</td>
+                <td className="px-4 py-3">
+                  <div className="text-xs font-medium text-slate-200">{key.application_name ?? "—"}</div>
+                  {key.application_app_id && (
+                    <div className="mt-0.5 font-mono text-[10px] text-slate-500">
+                      {key.application_app_id}
+                    </div>
+                  )}
+                </td>
               )}
               <td className="px-4 py-3">
                 <span
                   className={cn(
-                    "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                    "inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
                     STATUS_STYLES[key.status],
                   )}
                 >
                   {key.status}
                 </span>
               </td>
-              <td className="px-4 py-3 text-xs text-slate-400">{formatDate(key.expires_at)}</td>
-              <td className="px-4 py-3 text-xs text-slate-400">
+              <td className="px-4 py-3 text-xs text-slate-300">
+                {key.expires_at ? formatDate(key.expires_at) : "Lifetime"}
+              </td>
+              <td className="px-4 py-3 text-xs font-mono text-slate-300">
                 {key.device_count}/{key.device_limit}
+              </td>
+              <td className="px-4 py-3 text-xs text-slate-400">
+                {key.last_used_at ? formatDate(key.last_used_at) : "Never"}
               </td>
               <td className="px-4 py-3 text-xs text-slate-400">{formatDate(key.created_at)}</td>
               <td className="px-4 py-3">
@@ -121,10 +140,18 @@ export function KeysTable({ records, onChanged, compact = false }: Props) {
                     <>
                       <button
                         type="button"
+                        onClick={() => handleResetHwid(key)}
+                        title="Reset HWID / Unbind devices"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-blue-500/12 hover:text-blue-300"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleStatus(key, "active")}
                         disabled={key.status === "active"}
                         title="Activate"
-                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-emerald-500/10 hover:text-emerald-300 disabled:opacity-25"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-emerald-500/12 hover:text-emerald-300 disabled:opacity-25"
                       >
                         <Check className="h-4 w-4" />
                       </button>
@@ -133,7 +160,7 @@ export function KeysTable({ records, onChanged, compact = false }: Props) {
                         onClick={() => handleStatus(key, "inactive")}
                         disabled={key.status === "inactive"}
                         title="Deactivate"
-                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-amber-500/10 hover:text-amber-300 disabled:opacity-25"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-amber-500/12 hover:text-amber-300 disabled:opacity-25"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -142,7 +169,7 @@ export function KeysTable({ records, onChanged, compact = false }: Props) {
                         onClick={() => handleStatus(key, "banned")}
                         disabled={key.status === "banned"}
                         title="Ban"
-                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-red-500/10 hover:text-red-300 disabled:opacity-25"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-500/12 hover:text-red-300 disabled:opacity-25"
                       >
                         <Ban className="h-4 w-4" />
                       </button>
@@ -150,7 +177,7 @@ export function KeysTable({ records, onChanged, compact = false }: Props) {
                         type="button"
                         onClick={() => handleDelete(key)}
                         title="Delete"
-                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-red-500/10 hover:text-red-300"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-500/12 hover:text-red-300"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
