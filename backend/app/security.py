@@ -138,6 +138,28 @@ def build_auth_signature_message(
     return f"{app_id}|{app_version}|{session_token}|{device_id}|{nonce}|{server_time}|{status}"
 
 
+def build_decision_message(
+    *,
+    app_id: str,
+    app_version: str | None,
+    subject: str | None,
+    device_id: str | None,
+    nonce: str | None,
+    server_time: int,
+    status: str,
+) -> str:
+    """Canonical message for signed SDK decisions (app/license/status/device).
+
+    Same pipe format as the auth message so clients implement one verifier.
+    subject is the license key, session token, or empty string depending on
+    the endpoint; status is f"{int(valid)}:{reason}".
+    """
+    return (
+        f"{app_id}|{app_version or ''}|{subject or ''}|{device_id or ''}|"
+        f"{nonce or ''}|{server_time}|{status}"
+    )
+
+
 def sign_auth_payload(app_id: str, message: str) -> str:
     """Sign a canonical auth proof string with the app's Ed25519 private key."""
     signature = derive_signing_private_key(app_id).sign(message.encode("utf-8"))

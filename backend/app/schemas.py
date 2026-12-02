@@ -145,6 +145,7 @@ class KeyStatusRequest(BaseModel):
     device_id: str | None = Field(default=None, max_length=255)
     platform: str | None = Field(default=None, max_length=64)
     app_version: str | None = Field(default=None, max_length=64)
+    client_nonce: str | None = Field(default=None, max_length=128)
 
 
 class KeyStatusResponse(BaseModel):
@@ -157,6 +158,9 @@ class KeyStatusResponse(BaseModel):
     device_count: int = 0
     required_version: str | None = None
     update_url: str | None = None
+    server_time: int | None = None
+    nonce: str | None = None
+    signature: str | None = None
     reason: str
 
 
@@ -164,6 +168,7 @@ class AppVerifyRequest(BaseModel):
     app_id: str = Field(min_length=1, max_length=100)
     app_secret: str | None = Field(default=None, max_length=128)
     app_version: str | None = Field(default=None, max_length=64)
+    client_nonce: str | None = Field(default=None, max_length=128)
 
 
 class AppVerifyResponse(BaseModel):
@@ -176,6 +181,9 @@ class AppVerifyResponse(BaseModel):
     update_url: str | None = None
     heartbeat_interval_sec: int | None = None
     signing_public_key: str | None = None
+    server_time: int | None = None
+    nonce: str | None = None
+    signature: str | None = None
     reason: str
 
 
@@ -257,6 +265,7 @@ class HeartbeatResponse(BaseModel):
 
 class DeviceValidateRequest(BaseModel):
     session_token: str = Field(min_length=1, max_length=200)
+    app_id: str | None = Field(default=None, max_length=100)
     device_id: str = Field(min_length=1, max_length=255)
     platform: str | None = Field(default=None, max_length=64)
     app_version: str | None = Field(default=None, max_length=64)
@@ -269,6 +278,9 @@ class DeviceValidateResponse(BaseModel):
     device_id: str | None = None
     required_version: str | None = None
     update_url: str | None = None
+    server_time: int | None = None
+    nonce: str | None = None
+    signature: str | None = None
     reason: str
 
 

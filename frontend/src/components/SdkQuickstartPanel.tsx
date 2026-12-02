@@ -253,6 +253,10 @@ export function SdkQuickstartPanel() {
               { label: "Login lockout", detail: "5 fails → 60s+" },
               { label: "Instant token revoke", detail: "logout → 401" },
               { label: "Ed25519 signed", detail: "fake server blocked" },
+              { label: "Signed decisions", detail: "unsigned valid=true → reject" },
+              { label: "Binary self-seal", detail: "patched .exe → exit" },
+              { label: "XOR string encryption", detail: "no plaintext in .rdata" },
+              { label: "Anti-debug battery", detail: "debugger → terminate" },
             ].map((item) => (
               <span
                 key={item.label}

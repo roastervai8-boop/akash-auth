@@ -23,6 +23,7 @@ from app.schemas import (
 )
 from app.security import (
     build_auth_signature_message,
+    build_decision_message,
     derive_signing_public_key_hex,
     generate_session_token,
     hash_token,
@@ -75,6 +76,78 @@ REASON_DESCRIPTIONS = {
 }
 
 
+def _sign_decision(
+    response: AppVerifyResponse | KeyStatusResponse | DeviceValidateResponse,
+    *,
+    app_id: str,
+    app_version: str | None,
+    subject: str | None,
+    device_id: str | None,
+    nonce: str | None,
+) -> None:
+    """Stamp server_time, echoed nonce, and an Ed25519 signature on a decision.
+
+    Clients must reject valid=true without a verified signature over
+    app_id|app_version|subject|device_id|nonce|server_time|{valid}:{reason},
+    which makes fake servers and captured-response replays useless.
+    """
+    server_time = int(utcnow().timestamp())
+    message = build_decision_message(
+        app_id=app_id,
+        app_version=app_version,
+        subject=subject,
+        device_id=device_id,
+        nonce=nonce,
+        server_time=server_time,
+        status=f"{int(response.valid)}:{response.reason}",
+    )
+    response.server_time = server_time
+    response.nonce = nonce or None
+    response.signature = sign_auth_payload(app_id, message)
+
+
+def _app_verify_response(payload: AppVerifyRequest, **kwargs) -> AppVerifyResponse:
+    response = AppVerifyResponse(**kwargs)
+    _sign_decision(
+        response,
+        app_id=payload.app_id,
+        app_version=payload.app_version,
+        subject="",
+        device_id="",
+        nonce=(payload.client_nonce or "").strip() or None,
+    )
+    return response
+
+
+def _key_status_response(payload: KeyStatusRequest, **kwargs) -> KeyStatusResponse:
+    response = KeyStatusResponse(**kwargs)
+    _sign_decision(
+        response,
+        app_id=payload.app_id,
+        app_version=payload.app_version,
+        subject=payload.key_string,
+        device_id=payload.device_id,
+        nonce=(payload.client_nonce or "").strip() or None,
+    )
+    return response
+
+
+def _device_validate_response(
+    payload: DeviceValidateRequest, app_id: str, **kwargs
+) -> DeviceValidateResponse:
+    """Sign a device decision; subject is the session token the client sent."""
+    response = DeviceValidateResponse(**kwargs)
+    _sign_decision(
+        response,
+        app_id=app_id,
+        app_version=payload.app_version,
+        subject=payload.session_token,
+        device_id=payload.device_id,
+        nonce=(payload.client_nonce or "").strip() or None,
+    )
+    return response
+
+
 async def _log_login_attempt(
     db: AsyncSession,
     payload: UserAuthRequest,
@@ -125,9 +198,10 @@ async def verify_app(
 ) -> AppVerifyResponse:
     app = await find_application(db, payload.app_id)
     if app is None:
-        return AppVerifyResponse(valid=False, reason="INVALID_APP")
+        return _app_verify_response(payload, valid=False, reason="INVALID_APP")
     if not app.is_active:
-        return AppVerifyResponse(
+        return _app_verify_response(
+            payload,
             valid=False,
             application_id=str(app.id),
             name=app.name,
@@ -139,7 +213,8 @@ async def verify_app(
             reason="APP_DISABLED",
         )
     if payload.app_secret is not None and not verify_app_secret(app.app_id, payload.app_secret):
-        return AppVerifyResponse(
+        return _app_verify_response(
+            payload,
             valid=False,
             application_id=str(app.id),
             name=app.name,
@@ -152,7 +227,8 @@ async def verify_app(
         )
     version_error = check_app_version(app, payload.app_version, require_if_enforced=False)
     if version_error is not None:
-        return AppVerifyResponse(
+        return _app_verify_response(
+            payload,
             valid=False,
             application_id=str(app.id),
             name=app.name,
@@ -163,7 +239,8 @@ async def verify_app(
             heartbeat_interval_sec=app.heartbeat_interval_sec,
             reason=version_error,
         )
-    return AppVerifyResponse(
+    return _app_verify_response(
+        payload,
         valid=True,
         application_id=str(app.id),
         name=app.name,
@@ -220,7 +297,8 @@ async def verify_license(
         )
         await db.commit()
     app_id = str(result.application.id) if result.application else None
-    return KeyStatusResponse(
+    return _key_status_response(
+        payload,
         valid=result.valid,
         application_id=app_id,
         status=result.key.status.value if result.key else None,
@@ -249,7 +327,8 @@ async def license_status(
         require_version=False,
         commit=False,
     )
-    return KeyStatusResponse(
+    return _key_status_response(
+        payload,
         valid=result.valid,
         application_id=str(result.application.id) if result.application else None,
         status=result.key.status.value if result.key else None,
@@ -558,7 +637,9 @@ async def validate_device(
     nonce = (payload.client_nonce or "").strip()
     dev_scope = f"dev|{hash_token(payload.session_token)[:24]}"
     if len(nonce) >= 6 and nonce_seen(dev_scope, nonce):
-        return DeviceValidateResponse(
+        return _device_validate_response(
+            payload,
+            payload.app_id or "",
             valid=False,
             application_id=None,
             device_id=None,
@@ -577,8 +658,11 @@ async def validate_device(
     )
     session = session_result.session
     app = session_result.application
+    sign_app_id = app.app_id if app is not None else (payload.app_id or "")
     if session_result.reason != "OK" or session is None or app is None:
-        return DeviceValidateResponse(
+        return _device_validate_response(
+            payload,
+            sign_app_id,
             valid=False,
             application_id=str(session.application_id) if session else None,
             device_id=session.device_id if session else None,
@@ -588,7 +672,9 @@ async def validate_device(
         )
     if len(nonce) >= 6:
         consume_nonce(dev_scope, nonce)
-    return DeviceValidateResponse(
+    return _device_validate_response(
+        payload,
+        sign_app_id,
         valid=True,
         application_id=str(session.application_id),
         device_id=session.device_id,
@@ -601,13 +687,13 @@ async def validate_device(
 INTEGRATION_MANIFEST = {
     "protocol": "akash-auth/v1",
     "name": "AKASH AUTH Universal License Authentication Protocol",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "description": (
         "Machine-readable integration contract for AI coding agents and SDK authors. "
         "AKASH AUTH enforces license, device binding, application version, Ed25519 signed "
-        "challenge-response proofs, server-gated variables, continuous main-page heartbeat scans, "
-        "single-use client nonces against request replay, admin login lockout, and "
-        "immediate access-token revocation on logout."
+        "challenge-response proofs on EVERY decision endpoint, server-gated variables, "
+        "continuous main-page heartbeat scans, single-use client nonces against request "
+        "replay, admin login lockout, and immediate access-token revocation on logout."
     ),
     "critical_instructions_for_ai_agents": [
         "Credentials identify the application. They do not magically modify source code.",
@@ -618,6 +704,10 @@ INTEGRATION_MANIFEST = {
         "succeeded returns HTTP409 NONCE_REUSED on login or valid=false reason=NONCE_REUSED on "
         "heartbeat. Generate a new random nonce for every request; never hardcode or cache one.",
         "Verify the Ed25519 signature returned by /api/sdk/auth/login and /api/sdk/auth/heartbeat using SIGNING_PUBLIC_KEY over: app_id|app_version|session_token|device_id|nonce|server_time|status.",
+        "REJECT any valid=true response from /api/sdk/apps/verify, /api/sdk/licenses/verify, "
+        "/api/sdk/licenses/status, or /api/sdk/devices/validate that has no signature, a "
+        "signature that fails verification, a stale server_time, or an echoed nonce that does "
+        "not match the client_nonce you sent. Unsigned valid=true is an attack (fake server).",
         "Never open the main page without a verified session_token and valid Ed25519 signature; load main-page runtime config from server variables returned by login/heartbeat.",
         "Run a continuous background scan on the main page calling /api/sdk/auth/heartbeat every heartbeat_interval_sec seconds. Terminate/lock the app immediately if valid is false (including OUTDATED_VERSION, NONCE_REQUIRED, NONCE_REUSED), network fails, or signature fails.",
         "Do not build your own token storage or session minting: sessions exist only as server responses to nonce-fresh logins, and replaying traffic produces no session.",
@@ -649,6 +739,25 @@ INTEGRATION_MANIFEST = {
             "so a fake server cannot forge proofs and captured proofs cannot be replayed against "
             "a client that checks freshness of server_time and its own nonce."
         ),
+        "signed_decisions": (
+            "Manifest v1.3.0: /api/sdk/apps/verify, /api/sdk/licenses/verify, "
+            "/api/sdk/licenses/status, and /api/sdk/devices/validate now return server_time, "
+            "the echoed client_nonce, and an Ed25519 signature over "
+            "app_id|app_version|subject|device_id|nonce|server_time|{int(valid)}:{reason}. "
+            "subject is '' for app verify, the key_string for license endpoints, and the "
+            "session_token for device validate. Clients MUST verify this signature with "
+            "SIGNING_PUBLIC_KEY and reject unsigned or invalidly signed valid=true decisions; "
+            "this kills fake-server responses and captured-response replay at the client."
+        ),
+        "client_side_hardening": (
+            "Ship the EXE with (1) compile-time XOR string encryption so URLs, key names, and "
+            "reason strings never appear as plaintext in .rdata, (2) an anti-debug battery "
+            "(IsDebuggerPresent, PEB.NTGlobalFlag, remote debugger port, timing checks) that "
+            "exits on detection, (3) a binary self-seal: hash the image at startup and "
+            "re-verify on every heartbeat so a patched .exe fails its own integrity check, and "
+            "(4) mandatory verification of signed decisions per signed_decisions above. "
+            "Server-side decisions stay authoritative: the client only enforces them faster."
+        ),
     },
     "credentials": {
         "APP_ID": "Public application identifier (app_ + 24 hex chars). Safe to ship in clients.",
@@ -660,12 +769,13 @@ INTEGRATION_MANIFEST = {
     },
     "standard_flow": [
         "1. Configure API_URL, APP_ID, SIGNING_PUBLIC_KEY, and LOCAL_APP_VERSION in the target project.",
-        "2. On launch, call POST /api/sdk/apps/verify with app_id and app_version to verify the build is active and up to date.",
+        "2. On launch, call POST /api/sdk/apps/verify with app_id, app_version, and a random client_nonce; verify the returned Ed25519 signature before trusting valid.",
         "3. On login, call POST /api/sdk/auth/login with app_id, key_string, username, device_id, app_version, and random client_nonce.",
         "4. Verify the returned Ed25519 signature against SIGNING_PUBLIC_KEY and check app_version == LOCAL_APP_VERSION.",
         "5. Gate main-page access on the verified session_token and server-delivered variables.",
         "6. Inside the main page, run a continuous heartbeat scanner calling POST /api/sdk/auth/heartbeat every heartbeat_interval_sec seconds.",
         "7. If heartbeat returns valid=false (e.g., OUTDATED_VERSION, KEY_BANNED, SESSION_REVOKED, APP_DISABLED) or invalid signature, immediately close/lock the main page.",
+        "8. Verify signatures on every license/device decision too; reject valid=true with a missing or invalid signature (fake-server defense).",
     ],
     "endpoints": [
         {
@@ -673,13 +783,16 @@ INTEGRATION_MANIFEST = {
             "method": "POST",
             "path": "/api/sdk/apps/verify",
             "auth": "none",
-            "request": {"app_id": "app_...", "app_version": "1.0.0"},
+            "request": {"app_id": "app_...", "app_version": "1.0.0", "client_nonce": "random-32-hex-nonce"},
             "response": {
                 "valid": True,
                 "version": "1.0.0",
                 "enforce_version": True,
                 "heartbeat_interval_sec": 30,
                 "signing_public_key": "64-hex-chars",
+                "server_time": 1700000000,
+                "nonce": "random-32-hex-nonce",
+                "signature": "ed25519-hex-signature",
                 "reason": "OK",
             },
         },
@@ -694,16 +807,36 @@ INTEGRATION_MANIFEST = {
                 "device_id": "stable-device-uuid",
                 "platform": "windows",
                 "app_version": "1.0.0",
+                "client_nonce": "random-32-hex-nonce",
             },
-            "response": {"valid": True, "status": "active", "required_version": "1.0.0", "reason": "OK"},
+            "response": {
+                "valid": True,
+                "status": "active",
+                "required_version": "1.0.0",
+                "server_time": 1700000000,
+                "nonce": "random-32-hex-nonce",
+                "signature": "ed25519-hex-signature",
+                "reason": "OK",
+            },
         },
         {
             "name": "license_status",
             "method": "POST",
             "path": "/api/sdk/licenses/status",
             "auth": "none",
-            "request": {"app_id": "app_...", "key_string": "AKSH-XXXX-XXXX-XXXX-XXXX"},
-            "response": {"valid": True, "status": "active", "reason": "OK"},
+            "request": {
+                "app_id": "app_...",
+                "key_string": "AKSH-XXXX-XXXX-XXXX-XXXX",
+                "client_nonce": "random-32-hex-nonce",
+            },
+            "response": {
+                "valid": True,
+                "status": "active",
+                "server_time": 1700000000,
+                "nonce": "random-32-hex-nonce",
+                "signature": "ed25519-hex-signature",
+                "reason": "OK",
+            },
         },
         {
             "name": "user_authentication",
@@ -769,8 +902,19 @@ INTEGRATION_MANIFEST = {
             "method": "POST",
             "path": "/api/sdk/devices/validate",
             "auth": "none",
-            "request": {"session_token": "opaque-token", "device_id": "stable-device-uuid", "app_version": "1.0.0"},
-            "response": {"valid": True, "reason": "OK"},
+            "request": {
+                "session_token": "opaque-token",
+                "device_id": "stable-device-uuid",
+                "app_version": "1.0.0",
+                "client_nonce": "random-32-hex-nonce",
+            },
+            "response": {
+                "valid": True,
+                "server_time": 1700000000,
+                "nonce": "random-32-hex-nonce",
+                "signature": "ed25519-hex-signature",
+                "reason": "OK",
+            },
         },
     ],
     "reason_codes": REASON_DESCRIPTIONS,

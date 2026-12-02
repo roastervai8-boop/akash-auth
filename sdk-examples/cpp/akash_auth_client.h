@@ -1,6 +1,8 @@
 #ifndef AKASH_AUTH_CLIENT_H
 #define AKASH_AUTH_CLIENT_H
 
+#include "akash_anti_crack.h"
+
 #include <atomic>
 #include <functional>
 #include <map>
@@ -70,6 +72,24 @@ public:
                                    long long serverTime,
                                    const std::string& status,
                                    const std::string& signatureHex);
+
+    // Signed-decision verifier (manifest v1.3.0). Every decision endpoint
+    // (apps/verify, licenses/verify, licenses/status, devices/validate)
+    // returns server_time + echoed nonce + an Ed25519 signature over
+    // app_id|app_version|subject|device_id|nonce|server_time|{0|1}:{reason}.
+    // Throws AuthError(UNSIGNED_DECISION / INVALID_SERVER_SIGNATURE /
+    // STALE_SERVER_TIME / NONCE_MISMATCH) instead of trusting valid=true.
+    static void requireSignedDecision(const std::string& signingPublicKeyHex,
+                                      const std::string& appId,
+                                      const std::string& appVersion,
+                                      const std::string& subject,
+                                      const std::string& deviceId,
+                                      const std::string& sentNonce,
+                                      bool valid,
+                                      const std::string& reason,
+                                      long long serverTime,
+                                      const std::string& echoedNonce,
+                                      const std::string& signatureHex);
 
 private:
     std::string post(const std::string& path, const std::string& body);

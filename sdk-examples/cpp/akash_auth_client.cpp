@@ -53,12 +53,16 @@ std::vector<unsigned char> hexToBytes(const std::string& hex) {
 }
 
 bool isDebuggerAttached() {
-#ifdef _WIN32
-    if (IsDebuggerPresent()) return true;
-    BOOL remote = FALSE;
-    if (CheckRemoteDebuggerPresent(GetCurrentProcess(), &remote) && remote) return true;
-#endif
-    return false;
+    // Full battery from akash_anti_crack.h: PEB flags, debug port, hardware
+    // breakpoints, debugger windows/tools, clock drift. Empty = clean.
+    return !akash::antidebug::detectReason().empty();
+}
+
+void requireImageIntact() {
+    // Self-seal check: a patched .exe fails here on every heartbeat.
+    if (akash::selfseal::verify() == akash::selfseal::SealStatus::Tampered) {
+        throw AuthError("BINARY_TAMPERED", 403);
+    }
 }
 }  // namespace
 
@@ -78,6 +82,8 @@ Client::Client(std::string apiUrl,
       signingPublicKeyHex_(std::move(signingPublicKeyHex)),
       appSecret_(std::move(appSecret)) {
     curl_global_init(CURL_GLOBAL_DEFAULT);
+    // Capture the clean image hash; every later heartbeat re-verifies it.
+    akash::selfseal::seal();
 }
 
 Client::~Client() {
@@ -137,6 +143,37 @@ bool Client::verifyEd25519Proof(const std::string& signingPublicKeyHex,
     return verified;
 }
 
+void Client::requireSignedDecision(const std::string& signingPublicKeyHex,
+                                   const std::string& appId,
+                                   const std::string& appVersion,
+                                   const std::string& subject,
+                                   const std::string& deviceId,
+                                   const std::string& sentNonce,
+                                   bool valid,
+                                   const std::string& reason,
+                                   long long serverTime,
+                                   const std::string& echoedNonce,
+                                   const std::string& signatureHex) {
+    // The echoed nonce must match what we sent - a MITM or replayed response
+    // cannot know our fresh nonce.
+    if (!sentNonce.empty() && echoedNonce != sentNonce) {
+        throw AuthError("NONCE_MISMATCH", 403);
+    }
+    if (signingPublicKeyHex.empty()) {
+        return;  // No key embedded: nothing to verify against (legacy mode).
+    }
+    if (signatureHex.empty()) {
+        // valid=true without a signature is exactly what a fake server sends.
+        if (valid) throw AuthError("UNSIGNED_DECISION", 403);
+        return;  // Unsigned failures are tolerated (older server builds).
+    }
+    const std::string status = std::string(valid ? "1:" : "0:") + reason;
+    if (!verifyEd25519Proof(signingPublicKeyHex, appId, appVersion, subject, deviceId,
+                            echoedNonce, serverTime, status, signatureHex)) {
+        throw AuthError("INVALID_SERVER_SIGNATURE", 403);
+    }
+}
+
 std::string Client::credentialFields() const {
     json fields;
     fields["app_id"] = appId_;
@@ -188,9 +225,15 @@ std::string Client::post(const std::string& path, const std::string& body) {
 }
 
 std::string Client::verifyApplication() {
+    const std::string nonce = generateNonceHex();
     json request = json::parse(credentialFields());
     request["app_version"] = appVersion_;
+    request["client_nonce"] = nonce;
     const json payload = json::parse(post("/api/sdk/apps/verify", request.dump()));
+    requireSignedDecision(signingPublicKeyHex_, appId_, appVersion_, "", "", nonce,
+                          payload.value("valid", false), payload.value("reason", ""),
+                          payload.value("server_time", 0LL), payload.value("nonce", ""),
+                          payload.value("signature", ""));
     requireOk(payload);
     return payload.value("reason", "OK");
 }
@@ -198,21 +241,34 @@ std::string Client::verifyApplication() {
 std::string Client::verifyLicense(const std::string& keyString,
                                   const std::string& deviceId,
                                   const std::string& platform) {
+    const std::string nonce = generateNonceHex();
     json request = json::parse(credentialFields());
     request["key_string"] = keyString;
     request["device_id"] = deviceId;
     request["platform"] = platform;
     request["app_version"] = appVersion_;
+    request["client_nonce"] = nonce;
     const json payload = json::parse(post("/api/sdk/licenses/verify", request.dump()));
+    requireSignedDecision(signingPublicKeyHex_, appId_, appVersion_, keyString, deviceId, nonce,
+                          payload.value("valid", false), payload.value("reason", ""),
+                          payload.value("server_time", 0LL), payload.value("nonce", ""),
+                          payload.value("signature", ""));
     requireOk(payload);
     return payload.value("reason", "OK");
 }
 
 std::string Client::licenseStatus(const std::string& keyString) {
+    const std::string nonce = generateNonceHex();
     json request = json::parse(credentialFields());
     request["key_string"] = keyString;
     request["app_version"] = appVersion_;
+    request["client_nonce"] = nonce;
     const json payload = json::parse(post("/api/sdk/licenses/status", request.dump()));
+    // No device_id is sent here, so the signed message binds an empty device.
+    requireSignedDecision(signingPublicKeyHex_, appId_, appVersion_, keyString, "", nonce,
+                          payload.value("valid", false), payload.value("reason", ""),
+                          payload.value("server_time", 0LL), payload.value("nonce", ""),
+                          payload.value("signature", ""));
     requireOk(payload);
     return payload.value("reason", "OK");
 }
@@ -224,6 +280,7 @@ AuthResult Client::authenticate(const std::string& keyString,
     if (isDebuggerAttached()) {
         throw AuthError("DEBUGGER_DETECTED", 403);
     }
+    requireImageIntact();
     const std::string nonce = generateNonceHex();
     json request = json::parse(credentialFields());
     request["key_string"] = keyString;
@@ -283,6 +340,7 @@ AuthResult Client::heartbeat(const std::string& sessionToken, const std::string&
     if (isDebuggerAttached()) {
         throw AuthError("DEBUGGER_DETECTED", 403);
     }
+    requireImageIntact();
     const std::string nonce = generateNonceHex();
     json request = json::parse(credentialFields());
     request["session_token"] = sessionToken;
@@ -375,11 +433,17 @@ std::string Client::validateSession(const std::string& sessionToken, const std::
 }
 
 std::string Client::validateDevice(const std::string& sessionToken, const std::string& deviceId) {
-    const json payload = json::parse(
-        post("/api/sdk/devices/validate",
-             json{{"session_token", sessionToken}, {"device_id", deviceId}, {"app_version", appVersion_}}
-                 .dump())
-    );
+    const std::string nonce = generateNonceHex();
+    const json body{{"app_id", appId_},
+                    {"session_token", sessionToken},
+                    {"device_id", deviceId},
+                    {"app_version", appVersion_},
+                    {"client_nonce", nonce}};
+    const json payload = json::parse(post("/api/sdk/devices/validate", body.dump()));
+    requireSignedDecision(signingPublicKeyHex_, appId_, appVersion_, sessionToken, deviceId, nonce,
+                          payload.value("valid", false), payload.value("reason", ""),
+                          payload.value("server_time", 0LL), payload.value("nonce", ""),
+                          payload.value("signature", ""));
     requireOk(payload);
     return payload.value("reason", "OK");
 }
