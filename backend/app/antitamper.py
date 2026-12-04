@@ -33,6 +33,17 @@ _IP_LOCKOUT_TIERS: tuple[tuple[int, float], ...] = (
     (20, 900.0),  #20 failures ->15 minute lock
     (40, 3600.0),  #40 failures ->1 hour lock
 )
+# Account-only tiers, independent of the source address. An attacker who
+# rotates IP addresses would otherwise get a brand new failure window per
+# attempt and could guess the admin password forever. Instead the ACCOUNT
+# slows down: every further attempt against that email pays a growing delay,
+# while a correct password (which clears the counter) is never locked out.
+_ACCOUNT_DELAY_TIERS: tuple[tuple[int, float], ...] = (
+    (10, 1.0),  #10 failures ->1 second delay
+    (20, 5.0),  #20 failures ->5 second delay
+    (30, 15.0),  #30 failures ->15 second delay
+    (50, 60.0),  #50 failures ->1 minute delay
+)
 _NONCE_HARD_CAP = 10_000  # memory ceiling; oldest swept first on overflow
 
 _guard = Lock()
@@ -41,6 +52,7 @@ _failures: dict[str, list[float]] = {}  # "email\x00ip" -> failure timestamps
 _lock_until: dict[str, float] = {}  # "email\x00ip" -> monotonic lock expiry
 _ip_failures: dict[str, list[float]] = {}  # "ip" -> failure timestamps
 _ip_lock_until: dict[str, float] = {}  # "ip" -> monotonic lock expiry
+_account_failures: dict[str, list[float]] = {}  # "email" -> failure timestamps
 _revoked: dict[str, float] = {}  # jti -> epoch expiry
 _run_last: dict[str, float] = {}  # activity throttle key -> monotonic expiry
 
@@ -85,7 +97,9 @@ def consume_nonce(scope: str, nonce: str) -> None:
 def record_login_failure(email: str, ip: str) -> None:
     """Record one failed admin login and escalate the lockout tier if the
     failure count has crossed a threshold. The per-IP bucket escalates too, so
-    spraying one host against many emails still gets locked."""
+    spraying one host against many emails still gets locked. The account
+    bucket is address-independent, so rotating source addresses cannot buy
+    unlimited guesses against one email."""
     key = _lockout_key(email, ip)
     now = time.monotonic()
     with _guard:
@@ -105,6 +119,36 @@ def record_login_failure(email: str, ip: str) -> None:
             if len(ip_window) >= threshold:
                 current = _ip_lock_until.get(ip, 0.0)
                 _ip_lock_until[ip] = max(current, now + duration)
+
+        account = email.strip().lower()
+        account_window = _account_failures.setdefault(account, [])
+        account_window[:] = [t for t in account_window if t > cutoff]
+        account_window.append(now)
+
+
+def account_delay(email: str) -> float:
+    """Seconds an attempt against this account must wait before it is checked.
+
+    Keyed by the account alone, so an attacker who rotates source addresses
+    still pays the growing delay. A successful login clears the counter, so
+    the real owner is slowed down but never locked out.
+    """
+    account = email.strip().lower()
+    now = time.monotonic()
+    with _guard:
+        window = _account_failures.get(account)
+        if not window:
+            return 0.0
+        window[:] = [t for t in window if t > now - _LOCKOUT_WINDOW_SEC]
+        if not window:
+            _account_failures.pop(account, None)
+            return 0.0
+        failures = len(window)
+        delay = 0.0
+        for threshold, seconds in _ACCOUNT_DELAY_TIERS:
+            if failures >= threshold:
+                delay = seconds
+        return delay
 
 
 def lockout_remaining(email: str, ip: str) -> int:
@@ -144,6 +188,9 @@ def clear_login_failures(email: str, ip: str) -> None:
     with _guard:
         _failures.pop(key, None)
         _lock_until.pop(key, None)
+        # A correct password also clears the address-independent counter, so
+        # the real owner never inherits an attacker's delay.
+        _account_failures.pop(email.strip().lower(), None)
 
 
 def revoke_token(jti: str, expires_at_epoch: float) -> None:
@@ -199,5 +246,6 @@ def reset_antitamper() -> None:
         _lock_until.clear()
         _ip_failures.clear()
         _ip_lock_until.clear()
+        _account_failures.clear()
         _revoked.clear()
         _run_last.clear()

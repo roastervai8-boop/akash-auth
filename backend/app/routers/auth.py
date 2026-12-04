@@ -21,6 +21,7 @@ Panel hardening lives here:
 * Every sensitive action is written to the audit log.
 """
 
+import asyncio
 import time
 from datetime import datetime, timezone
 from uuid import UUID
@@ -30,6 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.antitamper import (
+    account_delay,
     clear_login_failures,
     consume_nonce,
     lockout_remaining,
@@ -183,6 +185,15 @@ async def login(
             detail="Too many failed attempts. Try again later.",
             headers={"Retry-After": str(remaining)},
         )
+
+    # Account-level slowdown, independent of the source address. An attacker
+    # who rotates IP addresses would otherwise get a fresh failure window per
+    # attempt; here every further guess against this account pays a growing
+    # delay. A correct password clears the counter, so the owner is slowed
+    # down but never locked out.
+    delay = account_delay(payload.email)
+    if delay > 0:
+        await asyncio.sleep(delay)
 
     result = await db.execute(select(Admin).where(Admin.email == payload.email.lower()))
     admin = result.scalar_one_or_none()
