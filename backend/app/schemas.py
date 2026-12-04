@@ -28,6 +28,12 @@ class ORMModel(BaseModel):
 class AdminLogin(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=200)
+    totp_code: str | None = Field(default=None, max_length=12)
+    # Server-signed single-use challenge. Missing/forged/expired values are
+    # rejected with the same generic 401 as a bad password.
+    challenge: str | None = Field(default=None, max_length=128)
+    challenge_expires_at: int | None = None
+    challenge_sig: str | None = Field(default=None, max_length=128)
 
 
 class AdminOut(ORMModel):
@@ -35,6 +41,38 @@ class AdminOut(ORMModel):
     email: EmailStr
     is_active: bool
     created_at: datetime
+    totp_enabled: bool = False
+    last_login_at: datetime | None = None
+    last_login_ip: str | None = None
+    password_changed_at: datetime | None = None
+
+
+class TwoFactorSetupOut(BaseModel):
+    """One-time payload for the authenticator app; the seed is shown once."""
+
+    secret: str
+    otpauth_uri: str
+    digits: int = 6
+    period_sec: int = 30
+
+
+class TwoFactorCodeIn(BaseModel):
+    code: str = Field(min_length=6, max_length=12)
+
+
+class TwoFactorDisableIn(BaseModel):
+    code: str = Field(min_length=6, max_length=12)
+    current_password: str = Field(min_length=1, max_length=200)
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=12, max_length=200)
+
+
+class PasswordChangeOut(BaseModel):
+    status: str = "password_changed"
+    reauth_required: bool = True
 
 
 class TokenResponse(BaseModel):

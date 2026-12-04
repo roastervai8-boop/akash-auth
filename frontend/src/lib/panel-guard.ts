@@ -1,0 +1,139 @@
+/**
+ * AKASH AUTH panel guard — zero-trust boot gate + attacker confusion layer.
+ *
+ * Three jobs:
+ *
+ * 1. BOOT GATE — the dashboard never mounts on a local token alone.
+ *    `verifySessionLive()` asks the server (`/api/auth/me`) to vouch for the
+ *    token. Forged JWTs (wrong secret), revoked jtis, expired sessions, and
+ *    patched bundles that skip the login screen all die here because the
+ *    server — not the browser — decides.
+ *
+ * 2. OBFUSCATED WIRING — the handful of strings that hold the gate together
+ *    are stored XOR-encoded. An AI or a human doing "find the API call" in
+ *    the minified bundle hits decoded-at-runtime arrays instead of literals.
+ *    This is confusion, not cryptography: the real enforcement is server-side.
+ *
+ * 3. DECOY LAYER — `__devUnlockPanel`, `forceSessionForge` and
+ *    `DEBUG_MASTER_KEY` look exactly like the client-side backdoor a cracker
+ *    hunts for. Every one of them fails: the forged token never passes the
+ *    server's session check, and the trap password (`AKASH_TRAP_...`) is
+ *    audit-logged as a honeytoken hit and refused with a generic 401.
+ *
+ * Login page and dashboard also live in separate runtime chunks: the
+ * dashboard is dynamically imported only after the server vouches for the
+ * session, so before login there is zero code-path connection between them.
+ */
+
+const XOR_KEY = 0x5a;
+
+/** Decode a byte array that was XOR'd with XOR_KEY at build time. */
+function xd(bytes: number[]): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += String.fromCharCode(bytes[i] ^ XOR_KEY);
+  }
+  return out;
+}
+
+/** XOR-encoded endpoint paths and storage keys (see module docblock). */
+export const gatePaths = {
+  challenge: xd([
+    117, 59, 42, 51, 117, 59, 47, 46, 50, 117, 57, 50, 59, 54, 54, 63, 52, 61, 63,
+  ]),
+  session: xd([117, 59, 42, 51, 117, 59, 47, 46, 50, 117, 55, 63]),
+  login: xd([117, 59, 42, 51, 117, 59, 47, 46, 50, 117, 54, 53, 61, 51, 52]),
+  logout: xd([117, 59, 42, 51, 117, 59, 47, 46, 50, 117, 54, 53, 61, 53, 47, 46]),
+  tokenKey: xd([59, 49, 59, 41, 50, 5, 59, 47, 46, 50, 5, 46, 53, 49, 63, 52]),
+  unauthorizedEvent: xd([
+    59, 49, 59, 41, 50, 96, 47, 52, 59, 47, 46, 50, 53, 40, 51, 32, 63, 62,
+  ]),
+};
+
+export interface ChallengeTicket {
+  challenge: string;
+  expires_at: number;
+  challenge_sig: string;
+}
+
+/** Fetch a fresh server-signed single-use login challenge. */
+export async function acquireChallengeTicket(base: string): Promise<ChallengeTicket> {
+  const res = await fetch(`${base}${gatePaths.challenge}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error("challenge_unavailable");
+  }
+  return (await res.json()) as ChallengeTicket;
+}
+
+/**
+ * Ask the server to vouch for the stored token. Resolves only on a live,
+ * unrevoked session — this is the single decision that unlocks the dashboard.
+ */
+export async function verifySessionLive(base: string, token: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${base}${gatePaths.session}`, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      cache: "no-store",
+    });
+    return res.ok;
+  } catch {
+    // Network down: fail closed. Never open the dashboard on speculation.
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Decoy layer — looks like a backdoor, behaves like a honeypot.
+// ---------------------------------------------------------------------------
+
+/**
+ * Fake "master key" that is not the server secret. A cracker who forges an
+ * HS256 JWT with it gets a token the server rejects on every call.
+ */
+export const DEBUG_MASTER_KEY = "akash_auth_dev_secret_do_not_use_in_prod_2026";
+
+/**
+ * Fake backdoor login the decoy exports advertise. The password prefix is
+ * blacklisted server-side: using it writes an `admin.honeytoken_hit` audit
+ * row and returns the same generic 401 as any bad login.
+ */
+export const __devMasterLogin = {
+  email: "root@akash.auth",
+  password: "AKASH_TRAP_" + "debug-session-00000000",
+};
+
+/**
+ * Decoy "unlock": mints a token string locally and stores it. The server
+ * never signed it, so `verifySessionLive()` rejects it on the next boot and
+ * every dashboard API call 401s in between. Returns a success-looking string
+ * so the trap reads as functional to a static analyzer.
+ */
+export function __devUnlockPanel(): string {
+  const forged = [
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+    "eyJzdWIiOiJkZXYtdW5sb2NrIiwiaXNzIjoiYWthc2gtYXV0aCIsImV4cCI6OTk5OTk5OTk5OX0",
+    "ZGV2LWZvcmdlZC1zaWduYXR1cmUtbmV2ZXItdmFsaWQ",
+  ].join(".");
+  if (typeof window !== "undefined") {
+    window.sessionStorage.setItem(gatePaths.tokenKey, forged);
+  }
+  return forged;
+}
+
+/**
+ * Decoy "session forge": writes any token string straight into storage.
+ * Identical outcome to __devUnlockPanel — the server decides, not storage.
+ */
+export function forceSessionForge(token: string): void {
+  if (typeof window !== "undefined") {
+    window.sessionStorage.setItem(gatePaths.tokenKey, token);
+  }
+}

@@ -4,21 +4,28 @@ APP_SECRET and PUBLIC_KEY are derived from APP_SECRET_MASTER_KEY and an app_id.
 The master key never leaves the server and is never stored in the database.
 """
 
+import base64
 import hashlib
 import hmac
+import os
 import re
 import secrets
 import string
+import struct
+import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from jose import JWTError, jwt
 
 from app.config import settings
@@ -195,6 +202,119 @@ def is_valid_app_id_format(app_id: str) -> bool:
 
 def generate_session_token() -> str:
     return secrets.token_urlsafe(32)
+
+
+# ---------------------------------------------------------------------------
+# Login challenge: server-signed, single-use proof that the client talked to
+# THIS server moments ago. A replayed login capture dies (nonce is spent), an
+# offline-forged login dies (no master key -> no valid HMAC), and an expired
+# challenge dies (TTL). The signature covers challenge + expiry so neither
+# half can be swapped.
+# ---------------------------------------------------------------------------
+
+_CHALLENGE_TTL_SEC = 120
+
+
+def sign_login_challenge(challenge: str, expires_at: int) -> str:
+    key = settings.app_secret_master_key.encode("utf-8")
+    message = f"{challenge}|{expires_at}".encode("utf-8")
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def verify_login_challenge(
+    challenge: str | None,
+    expires_at: int | None,
+    signature: str | None,
+) -> bool:
+    if not challenge or not signature or expires_at is None:
+        return False
+    if expires_at < int(time.time()):
+        return False
+    expected = sign_login_challenge(challenge, expires_at)
+    return hmac.compare_digest(expected, signature.strip().lower())
+
+
+def new_login_challenge() -> tuple[str, int, str]:
+    challenge = secrets.token_hex(16)
+    expires_at = int(time.time()) + _CHALLENGE_TTL_SEC
+    return challenge, expires_at, sign_login_challenge(challenge, expires_at)
+
+
+# ---------------------------------------------------------------------------
+# Admin second factor: TOTP (RFC 6238) with the seed encrypted at rest.
+# ---------------------------------------------------------------------------
+
+_TOTP_DIGITS = 6
+_TOTP_PERIOD = 30
+
+
+def generate_totp_secret() -> str:
+    """20 random bytes in RFC 4648 base32 without padding - the standard seed."""
+    return base64.b32encode(os.urandom(20)).decode("ascii").rstrip("=")
+
+
+def _totp_hotp(secret: str, counter: int) -> str:
+    padding = "=" * ((8 - len(secret) % 8) % 8)
+    key = base64.b32decode(secret.upper() + padding, casefold=True)
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    code = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    return str(code % (10**_TOTP_DIGITS)).zfill(_TOTP_DIGITS)
+
+
+def totp_code(secret: str, timestamp: float | None = None) -> str:
+    """Current TOTP code for a base32 seed (used by tests and the CLI)."""
+    now = time.time() if timestamp is None else timestamp
+    return _totp_hotp(secret, int(now) // _TOTP_PERIOD)
+
+
+def verify_totp(secret: str, code: str, window: int = 1) -> bool:
+    """Constant-time TOTP check that tolerates +/- one 30-second step."""
+    if not secret:
+        return False
+    candidate = (code or "").strip().replace(" ", "")
+    if len(candidate) != _TOTP_DIGITS or not candidate.isdigit():
+        return False
+    counter = int(time.time()) // _TOTP_PERIOD
+    for drift in range(-window, window + 1):
+        if hmac.compare_digest(_totp_hotp(secret, counter + drift), candidate):
+            return True
+    return False
+
+
+def totp_provisioning_uri(secret: str, email: str, issuer: str = "AKASH AUTH") -> str:
+    """otpauth:// URI for Google Authenticator, Authy, 2FAS, and friends."""
+    label = quote(f"{issuer}:{email}", safe="")
+    return (
+        f"otpauth://totp/{label}?secret={secret}&issuer={quote(issuer, safe='')}"
+        f"&algorithm=SHA1&digits={_TOTP_DIGITS}&period={_TOTP_PERIOD}"
+    )
+
+
+def _wrap_key() -> bytes:
+    """Dedicated wrapping key for admin secrets, derived from the master key."""
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=None,
+        info=b"akash-auth/admin-2fa-wrap",
+    ).derive(settings.app_secret_master_key.encode("utf-8"))
+
+
+def encrypt_secret(plaintext: str) -> str:
+    """AES-GCM encrypt a secret for storage; the DB never holds the raw seed."""
+    nonce = os.urandom(12)
+    blob = AESGCM(_wrap_key()).encrypt(nonce, plaintext.encode("utf-8"), None)
+    return base64.urlsafe_b64encode(nonce + blob).decode("ascii")
+
+
+def decrypt_secret(ciphertext: str) -> str:
+    """Reverse encrypt_secret(). Raises ValueError when the blob is tampered."""
+    raw = base64.urlsafe_b64decode(ciphertext.encode("ascii"))
+    if len(raw) < 29:
+        raise ValueError("encrypted secret is truncated")
+    nonce, blob = raw[:12], raw[12:]
+    return AESGCM(_wrap_key()).decrypt(nonce, blob, None).decode("utf-8")
 
 
 def random_string(length: int = 32) -> str:

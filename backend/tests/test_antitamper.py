@@ -2,7 +2,7 @@
 
 from httpx import AsyncClient, Response
 
-from tests.conftest import admin_headers, seed_admin
+from tests.conftest import admin_headers, login_payload, seed_admin
 from tests.test_api import create_app, create_key
 
 
@@ -128,14 +128,14 @@ async def test_admin_lockout_after_repeated_failures(client: AsyncClient) -> Non
     for i in range(5):
         res = await client.post(
             "/api/auth/login",
-            json={"email": "admin@akash.auth", "password": f"wrong-{i}"},
+            json=await login_payload(client, "admin@akash.auth", f"wrong-{i}"),
         )
         assert res.status_code == 401, res.text
 
     # Locked: even the correct password is refused, before any password check.
     locked = await client.post(
         "/api/auth/login",
-        json={"email": "admin@akash.auth", "password": "StrongAdminPass123!"},
+        json=await login_payload(client, "admin@akash.auth", "StrongAdminPass123!"),
     )
     assert locked.status_code == 429
     assert int(locked.headers["Retry-After"]) > 0
@@ -143,7 +143,7 @@ async def test_admin_lockout_after_repeated_failures(client: AsyncClient) -> Non
     # A different email from the same IP is unaffected (lockout is per email+IP).
     other = await client.post(
         "/api/auth/login",
-        json={"email": "someone-else@akash.auth", "password": "whatever"},
+        json=await login_payload(client, "someone-else@akash.auth", "whatever"),
     )
     assert other.status_code == 401
 
@@ -152,7 +152,7 @@ async def test_logout_revokes_access_token(client: AsyncClient) -> None:
     await seed_admin()
     login = await client.post(
         "/api/auth/login",
-        json={"email": "admin@akash.auth", "password": "StrongAdminPass123!"},
+        json=await login_payload(client, "admin@akash.auth", "StrongAdminPass123!"),
     )
     assert login.status_code == 200, login.text
     token = login.json()["access_token"]
@@ -172,7 +172,7 @@ async def test_logout_revokes_access_token(client: AsyncClient) -> None:
     # Revocation is per-token: a fresh login still works.
     fresh = await client.post(
         "/api/auth/login",
-        json={"email": "admin@akash.auth", "password": "StrongAdminPass123!"},
+        json=await login_payload(client, "admin@akash.auth", "StrongAdminPass123!"),
     )
     assert fresh.status_code == 200
     fresh_me = await client.get(

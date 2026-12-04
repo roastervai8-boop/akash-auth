@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 60
     session_lifetime_days: int = 30
     secure_cookie: bool = False
+    # Optional panel lockdown: when set, only these client IPs may sign in.
+    admin_ip_allowlist: list[str] = Field(default_factory=list)
+    # Label shown in the authenticator app for the TOTP account.
+    admin_totp_issuer: str = "AKASH AUTH"
 
     @model_validator(mode="after")
     def enforce_production_secrets(self) -> "Settings":

@@ -15,6 +15,17 @@ from app.routers import admin, auth, sdk
 
 logger = logging.getLogger("akash-auth")
 
+# Response headers that close the usual web-panel attack surface.
+# The API only ever returns JSON, so the browser never needs to render it.
+_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-site",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+    "X-Permitted-Cross-Domain-Policies": "none",
+}
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -28,6 +39,10 @@ app = FastAPI(
     description="Universal server-side license authentication for applications.",
     version="1.0.0",
     lifespan=lifespan,
+    # Interactive docs expose the full API surface; production keeps them off.
+    docs_url=None if not settings.is_development else "/docs",
+    redoc_url=None if not settings.is_development else "/redoc",
+    openapi_url=None if not settings.is_development else "/openapi.json",
 )
 
 app.add_middleware(
@@ -38,6 +53,22 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(RateLimitMiddleware)
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    """Attach hardening headers and forbid caching of API payloads."""
+    response = await call_next(request)
+    for header, value in _SECURITY_HEADERS.items():
+        response.headers.setdefault(header, value)
+    if request.url.path.startswith("/api"):
+        response.headers.setdefault("Cache-Control", "no-store, no-cache, must-revalidate")
+        response.headers.setdefault("Pragma", "no-cache")
+    if not settings.is_development:
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload"
+        )
+    return response
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")

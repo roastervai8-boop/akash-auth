@@ -27,12 +27,20 @@ _LOCKOUT_TIERS: tuple[tuple[int, float], ...] = (
     (8, 300.0),  # 8 failures  ->5 minute lock
     (12, 1800.0),  #12 failures ->30 minute lock
 )
+# Per-IP ceiling across every account: catches password spraying where the
+# attacker rotates emails from one host.
+_IP_LOCKOUT_TIERS: tuple[tuple[int, float], ...] = (
+    (20, 900.0),  #20 failures ->15 minute lock
+    (40, 3600.0),  #40 failures ->1 hour lock
+)
 _NONCE_HARD_CAP = 10_000  # memory ceiling; oldest swept first on overflow
 
 _guard = Lock()
 _nonces: dict[str, float] = {}  # "scope\x00nonce" -> monotonic expiry
 _failures: dict[str, list[float]] = {}  # "email\x00ip" -> failure timestamps
 _lock_until: dict[str, float] = {}  # "email\x00ip" -> monotonic lock expiry
+_ip_failures: dict[str, list[float]] = {}  # "ip" -> failure timestamps
+_ip_lock_until: dict[str, float] = {}  # "ip" -> monotonic lock expiry
 _revoked: dict[str, float] = {}  # jti -> epoch expiry
 _run_last: dict[str, float] = {}  # activity throttle key -> monotonic expiry
 
@@ -76,7 +84,8 @@ def consume_nonce(scope: str, nonce: str) -> None:
 
 def record_login_failure(email: str, ip: str) -> None:
     """Record one failed admin login and escalate the lockout tier if the
-    failure count has crossed a threshold."""
+    failure count has crossed a threshold. The per-IP bucket escalates too, so
+    spraying one host against many emails still gets locked."""
     key = _lockout_key(email, ip)
     now = time.monotonic()
     with _guard:
@@ -89,14 +98,29 @@ def record_login_failure(email: str, ip: str) -> None:
                 current = _lock_until.get(key, 0.0)
                 _lock_until[key] = max(current, now + duration)
 
+        ip_window = _ip_failures.setdefault(ip, [])
+        ip_window[:] = [t for t in ip_window if t > cutoff]
+        ip_window.append(now)
+        for threshold, duration in _IP_LOCKOUT_TIERS:
+            if len(ip_window) >= threshold:
+                current = _ip_lock_until.get(ip, 0.0)
+                _ip_lock_until[ip] = max(current, now + duration)
+
 
 def lockout_remaining(email: str, ip: str) -> int:
-    """Seconds until this email + IP may attempt a login again; 0 = allowed."""
+    """Seconds until this email + IP may attempt a login again; 0 = allowed.
+    The per-IP lock wins when it is stricter."""
     key = _lockout_key(email, ip)
     now = time.monotonic()
     with _guard:
         until = _lock_until.get(key, 0.0)
-        if until <= now:
+        ip_until = _ip_lock_until.get(ip, 0.0)
+        remaining = 0
+        if until > now:
+            remaining = int(math.ceil(until - now))
+        if ip_until > now:
+            remaining = max(remaining, int(math.ceil(ip_until - now)))
+        if remaining == 0:
             if key in _lock_until:
                 del _lock_until[key]
             window = _failures.get(key)
@@ -104,8 +128,14 @@ def lockout_remaining(email: str, ip: str) -> int:
                 window[:] = [t for t in window if t > now - _LOCKOUT_WINDOW_SEC]
                 if not window:
                     del _failures[key]
-            return 0
-        return int(math.ceil(until - now))
+            if ip in _ip_lock_until:
+                del _ip_lock_until[ip]
+            ip_window = _ip_failures.get(ip)
+            if ip_window is not None:
+                ip_window[:] = [t for t in ip_window if t > now - _LOCKOUT_WINDOW_SEC]
+                if not ip_window:
+                    del _ip_failures[ip]
+        return remaining
 
 
 def clear_login_failures(email: str, ip: str) -> None:
@@ -167,5 +197,7 @@ def reset_antitamper() -> None:
         _nonces.clear()
         _failures.clear()
         _lock_until.clear()
+        _ip_failures.clear()
+        _ip_lock_until.clear()
         _revoked.clear()
         _run_last.clear()

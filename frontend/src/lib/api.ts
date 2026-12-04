@@ -1,5 +1,14 @@
+import {
+  acquireChallengeTicket,
+  gatePaths,
+  verifySessionLive,
+  type ChallengeTicket,
+} from "@/lib/panel-guard";
+
 const BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 export const TOKEN_KEY = "akash_auth_token";
+
+export type { ChallengeTicket };
 
 export class ApiError extends Error {
   status: number;
@@ -122,16 +131,16 @@ interface ApiErrorPayload {
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(TOKEN_KEY);
+  return window.sessionStorage.getItem(TOKEN_KEY);
 }
 
 export function setToken(token: string): void {
-  window.localStorage.setItem(TOKEN_KEY, token);
+  window.sessionStorage.setItem(TOKEN_KEY, token);
 }
 
 export function clearToken(): void {
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem(TOKEN_KEY);
+  window.sessionStorage.removeItem(TOKEN_KEY);
 }
 
 /** Window event fired when the server rejects the current session (401). */
@@ -212,12 +221,114 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
-export async function login(email: string, password: string): Promise<void> {
-  const result = await apiFetch<{ access_token: string; token_type: string }>("/api/auth/login", {
+export interface PasswordChangeInput {
+  current_password: string;
+  new_password: string;
+}
+
+export interface PasswordChangeOut {
+  status: string;
+  reauth_required: boolean;
+}
+
+export interface SecuritySettings {
+  totp_enabled: boolean;
+  last_login_at: string | null;
+  last_login_ip: string | null;
+  password_changed_at: string | null;
+}
+
+/** Payload of GET /api/auth/me — the server's session vouching response. */
+export interface AdminSession {
+  id: string;
+  email: string;
+  is_active: boolean;
+  created_at: string;
+  totp_enabled: boolean;
+  last_login_at: string | null;
+  last_login_ip: string | null;
+  password_changed_at: string | null;
+}
+
+export interface TwoFactorSetup {
+  secret: string;
+  otpauth_uri: string;
+  digits: number;
+  period_sec: number;
+}
+
+export interface TwoFactorSetupOut {
+  status: string;
+}
+
+export interface TwoFactorCodeInput {
+  code: string;
+}
+
+export interface TwoFactorDisableInput {
+  code: string;
+  current_password: string;
+}
+
+export async function getLoginChallenge(): Promise<ChallengeTicket> {
+  return acquireChallengeTicket(BASE_URL);
+}
+
+/**
+ * Server-side session proof. The dashboard mounts only when this resolves —
+ * a local token, a forged JWT, or a skipped login screen all fail here.
+ */
+export async function sessionCheck(): Promise<AdminSession> {
+  return apiFetch<AdminSession>(gatePaths.session);
+}
+
+export async function login(
+  email: string,
+  password: string,
+  totpCode?: string,
+  challenge?: ChallengeTicket,
+): Promise<void> {
+  const body: Record<string, unknown> = { email, password };
+  if (totpCode) body.totp_code = totpCode;
+  if (challenge) {
+    body.challenge = challenge.challenge;
+    body.challenge_expires_at = challenge.expires_at;
+    body.challenge_sig = challenge.challenge_sig;
+  }
+  const result = await apiFetch<{ access_token: string; token_type: string }>(gatePaths.login, {
     method: "POST",
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(body),
   });
   setToken(result.access_token);
+}
+
+export async function setupTwoFactor(): Promise<TwoFactorSetup> {
+  return apiFetch<TwoFactorSetup>("/api/auth/2fa/setup", { method: "POST" });
+}
+
+export async function enableTwoFactor(code: string): Promise<{ status: string; totp_enabled: boolean }> {
+  return apiFetch<{ status: string; totp_enabled: boolean }>("/api/auth/2fa/enable", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+}
+
+export async function disableTwoFactor(code: string, currentPassword: string): Promise<{ status: string; totp_enabled: boolean }> {
+  return apiFetch<{ status: string; totp_enabled: boolean }>("/api/auth/2fa/disable", {
+    method: "POST",
+    body: JSON.stringify({ code, current_password: currentPassword }),
+  });
+}
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<{ status: string; reauth_required: boolean }> {
+  return apiFetch<{ status: string; reauth_required: boolean }>("/api/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
+}
+
+export async function getSecuritySettings(): Promise<AdminSession> {
+  return apiFetch<AdminSession>("/api/auth/me");
 }
 
 export async function listApplications(): Promise<Application[]> {

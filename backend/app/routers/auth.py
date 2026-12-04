@@ -1,6 +1,28 @@
-"""Admin authentication endpoints with brute-force lockout and token revocation."""
+"""Admin authentication endpoints.
+
+Panel hardening lives here:
+
+* Login challenge gate: every credential submission must carry a fresh,
+  HMAC-signed single-use challenge from GET /auth/challenge. Replayed or
+  offline-forged logins die before the password is ever checked.
+* Honeytoken trap: passwords with the AKASH_TRAP_ prefix (the frontend's
+  fake backdoor) are audit-logged and rejected with a generic 401.
+* Argon2id password hashing with a timing-equalized login path (a missing
+  account still pays the Argon2 cost, so the response time never reveals
+  whether an email exists).
+* Progressive brute-force lockout per email+IP plus a wider per-IP bucket that
+  catches password spraying across many emails.
+* Optional IP allowlist: when ADMIN_IP_ALLOWLIST is set, only those client IPs
+  can sign in at all.
+* TOTP second factor (RFC 6238) with the seed AES-GCM encrypted at rest.
+  When 2FA is on, a correct password alone is NOT enough.
+* Password rotation endpoint with a policy check; the current token is revoked
+  so a stolen session dies the moment the password changes.
+* Every sensitive action is written to the audit log.
+"""
 
 import time
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -9,18 +31,87 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.antitamper import (
     clear_login_failures,
+    consume_nonce,
     lockout_remaining,
+    nonce_seen,
     record_login_failure,
     revoke_token,
 )
-from app.audit import client_ip, log_audit
+from app.audit import client_ip, log_audit, user_agent
+from app.config import settings
 from app.db import get_db
 from app.deps import get_access_claims, require_admin
 from app.models import Admin
-from app.schemas import AdminLogin, AdminOut, TokenResponse
-from app.security import create_access_token, verify_password
+from app.schemas import (
+    AdminLogin,
+    AdminOut,
+    PasswordChangeIn,
+    PasswordChangeOut,
+    TokenResponse,
+    TwoFactorCodeIn,
+    TwoFactorDisableIn,
+    TwoFactorSetupOut,
+)
+from app.security import (
+    create_access_token,
+    decrypt_secret,
+    encrypt_secret,
+    generate_totp_secret,
+    hash_password,
+    new_login_challenge,
+    totp_provisioning_uri,
+    verify_login_challenge,
+    verify_password,
+    verify_totp,
+)
 
 router = APIRouter(prefix="/auth", tags=["admin-auth"])
+
+# A real Argon2 hash of a throwaway value: verifying against it costs the same
+# as verifying a real account, which removes the user-enumeration timing gap.
+_DUMMY_HASH = hash_password("akash-auth-timing-equalizer-000000000000")
+_DUMMY_PASSWORD = "akash-auth-timing-equalizer-000000000000"
+
+# Passwords with this prefix exist only inside the frontend's fake backdoor
+# exports. Using one is an instant generic 401 plus an audit row.
+_HONEYTOKEN_PREFIX = "AKASH_TRAP_"
+
+
+def _password_policy_ok(password: str) -> bool:
+    """12+ characters, at least three character classes, and never the
+    honeytoken prefix the frontend decoys advertise as a 'master key'."""
+    if len(password) < 12:
+        return False
+    if password.startswith(_HONEYTOKEN_PREFIX):
+        return False
+    classes = (
+        any(c.islower() for c in password),
+        any(c.isupper() for c in password),
+        any(c.isdigit() for c in password),
+        any(not c.isalnum() for c in password),
+    )
+    return sum(classes) >= 3
+
+
+def _ip_allowed(ip: str) -> bool:
+    allowlist = [entry.strip() for entry in settings.admin_ip_allowlist if entry.strip()]
+    if not allowlist:
+        return True
+    return ip in allowlist
+
+
+@router.get("/challenge")
+async def login_challenge() -> dict:
+    """One-shot signed challenge. The login endpoint refuses any credential
+    submission that does not carry a fresh, correctly signed challenge, so a
+    captured login request cannot be replayed and an offline-forged request
+    has no valid HMAC (the master key never leaves the server)."""
+    challenge, expires_at, signature = new_login_challenge()
+    return {
+        "challenge": challenge,
+        "expires_at": expires_at,
+        "challenge_sig": signature,
+    }
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -30,22 +121,35 @@ async def login(
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
     ip = client_ip(request) or "unknown"
-    remaining = lockout_remaining(payload.email, ip)
-    if remaining > 0:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many failed attempts. Try again later.",
-            headers={"Retry-After": str(remaining)},
-        )
-    result = await db.execute(select(Admin).where(Admin.email == payload.email.lower()))
-    admin = result.scalar_one_or_none()
-    if admin is None or not admin.is_active or not verify_password(payload.password, admin.password_hash):
-        record_login_failure(payload.email, ip)
+
+    if not _ip_allowed(ip):
         await log_audit(
             db,
-            action="admin.login_failed",
+            action="admin.login_blocked_ip",
             target_type="admin",
-            details={"email": payload.email.lower(), "ip": ip},
+            details={"email": payload.email.lower(), "ip": ip, "reason": "ip_not_allowlisted"},
+            request=request,
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied from this address",
+        )
+
+    # Gate zero: no valid single-use challenge, no credential check at all.
+    # Generic wording so probing cannot distinguish "bad challenge" from
+    # "bad password".
+    challenge_ok = verify_login_challenge(
+        payload.challenge, payload.challenge_expires_at, payload.challenge_sig
+    )
+    if challenge_ok and payload.challenge and nonce_seen("login_challenge", payload.challenge):
+        challenge_ok = False  # replayed challenge
+    if not challenge_ok:
+        await log_audit(
+            db,
+            action="admin.challenge_rejected",
+            target_type="admin",
+            details={"email": payload.email.lower(), "ip": ip, "user_agent": user_agent(request)},
             request=request,
         )
         await db.commit()
@@ -53,14 +157,113 @@ async def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+    consume_nonce("login_challenge", str(payload.challenge))
+
+    # Honeytoken: passwords carrying this prefix only exist in the frontend's
+    # fake "backdoor" exports. Anyone (or any AI) that uses them is logged
+    # and turned away with the same generic 401.
+    if payload.password.startswith(_HONEYTOKEN_PREFIX):
+        await log_audit(
+            db,
+            action="admin.honeytoken_hit",
+            target_type="admin",
+            details={"email": payload.email.lower(), "ip": ip, "user_agent": user_agent(request)},
+            request=request,
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+
+    remaining = lockout_remaining(payload.email, ip)
+    if remaining > 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed attempts. Try again later.",
+            headers={"Retry-After": str(remaining)},
+        )
+
+    result = await db.execute(select(Admin).where(Admin.email == payload.email.lower()))
+    admin = result.scalar_one_or_none()
+
+    password_ok = False
+    if admin is None or not admin.is_active:
+        # Equalize timing: still spend the Argon2 budget on a fake hash.
+        verify_password(payload.password, _DUMMY_HASH)
+    else:
+        password_ok = verify_password(payload.password, admin.password_hash)
+
+    if admin is None or not admin.is_active or not password_ok:
+        record_login_failure(payload.email, ip)
+        await log_audit(
+            db,
+            action="admin.login_failed",
+            target_type="admin",
+            details={"email": payload.email.lower(), "ip": ip, "user_agent": user_agent(request)},
+            request=request,
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+
+    # Second factor: a correct password is not enough while 2FA is enabled.
+    if admin.totp_enabled:
+        code = (payload.totp_code or "").strip()
+        if not code:
+            await log_audit(
+                db,
+                action="admin.login_2fa_required",
+                target_type="admin",
+                target_id=str(admin.id),
+                details={"email": admin.email, "ip": ip},
+                request=request,
+                admin_id=admin.id,
+            )
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="TOTP_REQUIRED",
+            )
+        seed = ""
+        if admin.totp_secret:
+            try:
+                seed = decrypt_secret(admin.totp_secret)
+            except ValueError:
+                seed = ""
+        if not seed or not verify_totp(seed, code):
+            record_login_failure(payload.email, ip)
+            await log_audit(
+                db,
+                action="admin.login_2fa_failed",
+                target_type="admin",
+                target_id=str(admin.id),
+                details={"email": admin.email, "ip": ip},
+                request=request,
+                admin_id=admin.id,
+            )
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid authenticator code",
+            )
+
     clear_login_failures(payload.email, ip)
+    admin.last_login_at = datetime.now(timezone.utc)
+    admin.last_login_ip = ip
     token = create_access_token(str(admin.id))
     await log_audit(
         db,
         action="admin.login",
         target_type="admin",
         target_id=str(admin.id),
-        details={"ip": ip},
+        details={
+            "ip": ip,
+            "user_agent": user_agent(request),
+            "totp": bool(admin.totp_enabled),
+        },
         request=request,
         admin_id=admin.id,
     )
@@ -107,4 +310,182 @@ async def me(admin: Admin = Depends(require_admin)) -> AdminOut:
         email=admin.email,
         is_active=admin.is_active,
         created_at=admin.created_at,
+        totp_enabled=admin.totp_enabled,
+        last_login_at=admin.last_login_at,
+        last_login_ip=admin.last_login_ip,
+        password_changed_at=admin.password_changed_at,
     )
+
+
+@router.post("/2fa/setup", response_model=TwoFactorSetupOut)
+async def setup_two_factor(
+    request: Request,
+    admin: Admin = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> TwoFactorSetupOut:
+    """Generate a TOTP seed and store it encrypted. 2FA stays OFF until the
+    authenticator app proves it can produce a valid code."""
+    seed = generate_totp_secret()
+    admin.totp_secret = encrypt_secret(seed)
+    admin.totp_enabled = False
+    await log_audit(
+        db,
+        action="admin.2fa_setup",
+        target_type="admin",
+        target_id=str(admin.id),
+        details={"ip": client_ip(request)},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return TwoFactorSetupOut(
+        secret=seed,
+        otpauth_uri=totp_provisioning_uri(
+            seed, admin.email, settings.admin_totp_issuer
+        ),
+    )
+
+
+@router.post("/2fa/enable")
+async def enable_two_factor(
+    payload: TwoFactorCodeIn,
+    request: Request,
+    admin: Admin = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Turn on 2FA once the authenticator returns a valid code."""
+    if not admin.totp_secret:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Run setup first",
+        )
+    try:
+        seed = decrypt_secret(admin.totp_secret)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Stored authenticator seed is unreadable - run setup again",
+        ) from exc
+    if not verify_totp(seed, payload.code):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid authenticator code",
+        )
+    admin.totp_enabled = True
+    await log_audit(
+        db,
+        action="admin.2fa_enabled",
+        target_type="admin",
+        target_id=str(admin.id),
+        details={"ip": client_ip(request)},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return {"status": "2fa_enabled", "totp_enabled": True}
+
+
+@router.post("/2fa/disable")
+async def disable_two_factor(
+    payload: TwoFactorDisableIn,
+    request: Request,
+    admin: Admin = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Remove the second factor. Requires the current password AND a valid code."""
+    if not verify_password(payload.current_password, admin.password_hash):
+        await log_audit(
+            db,
+            action="admin.2fa_disable_denied",
+            target_type="admin",
+            target_id=str(admin.id),
+            details={"ip": client_ip(request), "reason": "bad_password"},
+            request=request,
+            admin_id=admin.id,
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+    if admin.totp_enabled and admin.totp_secret:
+        try:
+            seed = decrypt_secret(admin.totp_secret)
+        except ValueError:
+            seed = ""
+        if not seed or not verify_totp(seed, payload.code):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid authenticator code",
+            )
+    admin.totp_enabled = False
+    admin.totp_secret = None
+    await log_audit(
+        db,
+        action="admin.2fa_disabled",
+        target_type="admin",
+        target_id=str(admin.id),
+        details={"ip": client_ip(request)},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return {"status": "2fa_disabled", "totp_enabled": False}
+
+
+@router.post("/change-password", response_model=PasswordChangeOut)
+async def change_password(
+    payload: PasswordChangeIn,
+    request: Request,
+    claims: dict = Depends(get_access_claims),
+    admin: Admin = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> PasswordChangeOut:
+    """Rotate the admin password. The current token dies so a stolen session
+    cannot survive the rotation."""
+    if not verify_password(payload.current_password, admin.password_hash):
+        await log_audit(
+            db,
+            action="admin.password_change_denied",
+            target_type="admin",
+            target_id=str(admin.id),
+            details={"ip": client_ip(request), "reason": "bad_password"},
+            request=request,
+            admin_id=admin.id,
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Current password is incorrect",
+        )
+    if not _password_policy_ok(payload.new_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Password must be at least 12 characters and use three of: "
+                "lowercase, uppercase, digits, symbols"
+            ),
+        )
+    if verify_password(payload.new_password, admin.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must differ from the current one",
+        )
+    admin.password_hash = hash_password(payload.new_password)
+    admin.password_changed_at = datetime.now(timezone.utc)
+    jti = claims.get("jti")
+    exp = claims.get("exp")
+    if isinstance(jti, str):
+        expires_at = float(exp) if isinstance(exp, (int, float)) else time.time() + 3600
+        revoke_token(jti, expires_at)
+    await log_audit(
+        db,
+        action="admin.password_changed",
+        target_type="admin",
+        target_id=str(admin.id),
+        details={"ip": client_ip(request)},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return PasswordChangeOut()

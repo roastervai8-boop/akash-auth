@@ -44,11 +44,30 @@ async def seed_admin() -> None:
         await db.commit()
 
 
+async def login_payload(client: AsyncClient, email: str, password: str, totp_code: str | None = None) -> dict:
+    """Full login body including a fresh server-signed challenge."""
+    challenge = await client.get("/api/auth/challenge")
+    assert challenge.status_code == 200, challenge.text
+    data = challenge.json()
+    body = {
+        "email": email,
+        "password": password,
+        "challenge": data["challenge"],
+        "challenge_expires_at": data["expires_at"],
+        "challenge_sig": data["challenge_sig"],
+    }
+    if totp_code is not None:
+        body["totp_code"] = totp_code
+    return body
+
+
+async def admin_login(client: AsyncClient, email: str = "admin@akash.auth", password: str = "StrongAdminPass123!") -> dict:
+    response = await client.post("/api/auth/login", json=await login_payload(client, email, password))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 async def admin_headers(client: AsyncClient) -> dict[str, str]:
     await seed_admin()
-    response = await client.post(
-        "/api/auth/login",
-        json={"email": "admin@akash.auth", "password": "StrongAdminPass123!"},
-    )
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+    result = await admin_login(client)
+    return {"Authorization": f"Bearer {result['access_token']}"}

@@ -55,7 +55,8 @@ using Akash.Auth;
 var auth = new AkashAuthClient(
     apiUrl: "${apiUrl}",
     appId: "${app.app_id}",
-    appVersion: "${ver}"            // Changing this on website blocks old .exe immediately
+    appVersion: "${ver}",           // Changing this on website blocks old .exe immediately
+    signingPublicKeyHex: "${pubKey}" // Ed25519 public key — blocks fake servers
 );
 
 await auth.VerifyApplicationAsync();
