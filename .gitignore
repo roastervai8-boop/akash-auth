@@ -9,3 +9,6 @@ __pycache__/
 node_modules/
 .next/
 *.tsbuildinfo
+# Compiled SDK test binaries (built locally, never shipped)
+sdk-examples/**/*.exe
+sdk-examples/**/*.obj

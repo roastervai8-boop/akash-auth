@@ -137,3 +137,43 @@ export function forceSessionForge(token: string): void {
     window.sessionStorage.setItem(gatePaths.tokenKey, token);
   }
 }
+
+/**
+ * Install casual anti-inspect / anti-save guards in the browser while keeping
+ * inputs, selects, and code blocks usable for copying prompts/snippets.
+ */
+export function installAntiInspectGuard(): () => void {
+  if (typeof window === "undefined" || process.env.NODE_ENV !== "production") {
+    return () => {};
+  }
+
+  const isEditableOrCode = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return false;
+    return Boolean(target.closest("input, textarea, select, pre, code"));
+  };
+
+  const onContextMenu = (e: MouseEvent) => {
+    if (!isEditableOrCode(e.target)) {
+      e.preventDefault();
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    const key = e.key.toUpperCase();
+    const ctrlOrMeta = e.ctrlKey || e.metaKey;
+    const isDevTools =
+      key === "F12" ||
+      (ctrlOrMeta && e.shiftKey && (key === "I" || key === "J" || key === "C")) ||
+      (ctrlOrMeta && (key === "U" || key === "S"));
+    if (isDevTools) {
+      e.preventDefault();
+    }
+  };
+
+  window.addEventListener("contextmenu", onContextMenu);
+  window.addEventListener("keydown", onKeyDown);
+  return () => {
+    window.removeEventListener("contextmenu", onContextMenu);
+    window.removeEventListener("keydown", onKeyDown);
+  };
+}

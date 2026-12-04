@@ -340,3 +340,40 @@ class AuditLogOut(ORMModel):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+# ---------------------------------------------------------------------------
+# Main Page Builder (protected content, server-side only)
+# ---------------------------------------------------------------------------
+
+
+class PageBuilderRequest(BaseModel):
+    """Ask the server for the protected AI prompt / manual snippets."""
+
+    app_id: str = Field(min_length=1, max_length=64)
+    target: str = Field(default="cpp", min_length=1, max_length=32)
+    mode: Literal["prompt", "manual", "both"] = "both"
+    feature: str | None = Field(default=None, max_length=2000)
+
+
+class PageBuilderSnippet(BaseModel):
+    id: str
+    title: str
+    language: str
+    filename: str
+    content: str
+
+
+class PageBuilderResponse(BaseModel):
+    app_id: str
+    app_name: str
+    target: str
+    target_label: str
+    mode: str
+    prompt: str | None = None
+    snippets: list[PageBuilderSnippet] = []
+    server_time: int
+    nonce: str
+    signature: str
+    signing_public_key: str
+    expires_at: int

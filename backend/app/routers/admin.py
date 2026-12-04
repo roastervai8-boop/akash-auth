@@ -1,5 +1,7 @@
 """Authenticated admin management endpoints."""
 
+import time
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -10,6 +12,17 @@ from app.audit import log_audit
 from app.config import settings
 from app.db import get_db
 from app.deps import require_admin
+from app.page_builder import (
+    body_digest,
+    build_pack_message,
+    build_prompt,
+    build_snippets,
+    get_target,
+    new_nonce,
+    pack_expiry,
+    sign_pack,
+    target_list,
+)
 from app.models import (
     Admin,
     Application,
@@ -33,6 +46,9 @@ from app.schemas import (
     KeyOut,
     KeyStatusUpdate,
     MessageResponse,
+    PageBuilderRequest,
+    PageBuilderResponse,
+    PageBuilderSnippet,
     SessionOut,
 )
 from app.security import (
@@ -42,6 +58,7 @@ from app.security import (
     derive_signing_public_key_hex,
     generate_app_id,
     generate_key_string,
+    verify_auth_signature,
 )
 from app.service import (
     application_to_out,
@@ -664,3 +681,146 @@ async def list_run_activity(
         .limit(limit)
     )
     return [AuditLogOut.model_validate(row) for row in result.scalars().all()]
+
+
+# ---------------------------------------------------------------------------
+# Main Page Builder — protected content delivery
+# ---------------------------------------------------------------------------
+
+
+@router.get("/page-builder/targets")
+async def list_builder_targets(
+    admin: Admin = Depends(require_admin),
+) -> list[dict[str, str]]:
+    """Supported integration targets. Labels only — no protected content."""
+    return target_list()
+
+
+@router.post("/page-builder", response_model=PageBuilderResponse)
+async def generate_page_builder(
+    payload: PageBuilderRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> PageBuilderResponse:
+    """Deliver the protected AI prompt / manual snippets for one app.
+
+    The text lives only on the server. It is signed with the application's
+    Ed25519 key, so the admin can verify that the pack was issued by
+    AKASH AUTH and was not tampered with in transit.
+    """
+    app = await find_application(db, payload.app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    target = get_target(payload.target)
+    if target is None:
+        raise HTTPException(status_code=400, detail="Unsupported target")
+
+    api_url = settings.public_api_url.rstrip("/")
+    pub_key = derive_signing_public_key_hex(app.app_id)
+
+    prompt: str | None = None
+    snippets: list[PageBuilderSnippet] = []
+    if payload.mode in ("prompt", "both"):
+        prompt = build_prompt(
+            target.id,
+            api_url=api_url,
+            app_id=app.app_id,
+            app_name=app.name,
+            version=app.version,
+            pub_key=pub_key,
+            feature=payload.feature or "",
+        )
+    if payload.mode in ("manual", "both"):
+        snippets = [
+            PageBuilderSnippet(**item)
+            for item in build_snippets(
+                target.id,
+                api_url=api_url,
+                app_id=app.app_id,
+                version=app.version,
+                pub_key=pub_key,
+            )
+        ]
+
+    body_parts: list[str] = []
+    if prompt:
+        body_parts.append(prompt)
+    body_parts.extend(item.content for item in snippets)
+    body = "\n\n".join(body_parts)
+
+    server_time = int(time.time())
+    nonce = new_nonce()
+    signature = sign_pack(
+        app_id=app.app_id,
+        target=target.id,
+        mode=payload.mode,
+        server_time=server_time,
+        nonce=nonce,
+        body=body,
+    )
+
+    await log_audit(
+        db,
+        action="admin.page_builder_generated",
+        target_type="application",
+        target_id=app.app_id,
+        details={
+            "target": target.id,
+            "mode": payload.mode,
+            "nonce": nonce,
+            "snippet_count": len(snippets),
+            "has_prompt": prompt is not None,
+        },
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+
+    return PageBuilderResponse(
+        app_id=app.app_id,
+        app_name=app.name,
+        target=target.id,
+        target_label=target.label,
+        mode=payload.mode,
+        prompt=prompt,
+        snippets=snippets,
+        server_time=server_time,
+        nonce=nonce,
+        signature=signature,
+        signing_public_key=pub_key,
+        expires_at=pack_expiry(),
+    )
+
+
+@router.post("/page-builder/verify")
+async def verify_page_builder_pack(
+    payload: dict[str, Any],
+    admin: Admin = Depends(require_admin),
+) -> dict[str, Any]:
+    """Verify a delivered pack against the signature shown next to it."""
+    app_id = str(payload.get("app_id", "")).strip()
+    target = str(payload.get("target", "")).strip()
+    mode = str(payload.get("mode", "")).strip()
+    nonce = str(payload.get("nonce", "")).strip()
+    signature = str(payload.get("signature", "")).strip()
+    body = str(payload.get("body", ""))
+    server_time = int(payload.get("server_time", 0) or 0)
+
+    app = await find_application(db, app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    message = build_pack_message(
+        app_id=app.app_id,
+        target=target,
+        mode=mode,
+        server_time=server_time,
+        nonce=nonce,
+        digest=body_digest(body),
+    )
+    valid = verify_auth_signature(
+        derive_signing_public_key_hex(app.app_id), message, signature
+    )
+    return {"valid": valid, "message": message}

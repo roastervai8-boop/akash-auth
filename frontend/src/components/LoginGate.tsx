@@ -29,7 +29,7 @@ import {
   type ApiError,
   type TwoFactorSetup,
 } from "@/lib/api";
-import { verifySessionLive } from "@/lib/panel-guard";
+import { installAntiInspectGuard, verifySessionLive } from "@/lib/panel-guard";
 import { SITE_VERSION_LABEL } from "@/lib/site-version";
 import { useToast } from "@/components/Toast";
 
@@ -104,8 +104,10 @@ export function LoginGate() {
       setSecurityOpen(false);
     };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    const removeInspectGuard = installAntiInspectGuard();
     return () => {
       alive = false;
+      removeInspectGuard();
       window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     };
   }, [openDashboard]);

@@ -465,6 +465,60 @@ export async function getManifest(): Promise<Manifest> {
   return apiFetch<Manifest>("/api/integration/manifest");
 }
 
+// ---------------------------------------------------------------------------
+// Main Page Builder — protected content fetched from the server at runtime.
+// The prompt and the snippets are NOT part of the frontend bundle.
+// ---------------------------------------------------------------------------
+
+export interface BuilderTarget {
+  id: string;
+  label: string;
+  filename: string;
+}
+
+export interface PageBuilderSnippet {
+  id: string;
+  title: string;
+  language: string;
+  filename: string;
+  content: string;
+}
+
+export interface PageBuilderResult {
+  app_id: string;
+  app_name: string;
+  target: string;
+  target_label: string;
+  mode: "prompt" | "manual" | "both";
+  prompt: string | null;
+  snippets: PageBuilderSnippet[];
+  server_time: number;
+  nonce: string;
+  signature: string;
+  signing_public_key: string;
+  expires_at: number;
+}
+
+export interface PageBuilderInput {
+  app_id: string;
+  target: string;
+  mode: "prompt" | "manual" | "both";
+  feature?: string;
+}
+
+export async function listBuilderTargets(): Promise<BuilderTarget[]> {
+  return apiFetch<BuilderTarget[]>("/api/admin/page-builder/targets");
+}
+
+export async function generatePageBuilder(
+  input: PageBuilderInput,
+): Promise<PageBuilderResult> {
+  return apiFetch<PageBuilderResult>("/api/admin/page-builder", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export async function checkHealth(): Promise<boolean> {
   try {
     await apiFetch<{ status: string }>("/api/health");
