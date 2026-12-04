@@ -1,9 +1,51 @@
 """Central configuration loaded from environment variables."""
 
 from functools import lru_cache
+from typing import Any
 
 from pydantic import Field, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    DotEnvSettingsSource,
+    EnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+
+
+class _CsvListMixin:
+    """Accept a plain comma-separated list for list-valued env fields.
+
+    pydantic-settings JSON-decodes every complex field, so a Railway variable
+    like ``ADMIN_IP_ALLOWLIST=1.2.3.4,5.6.7.8`` would raise a SettingsError
+    and kill the container at import time. This mixin keeps the JSON array
+    form working while also accepting the comma-separated form.
+    """
+
+    def prepare_field_value(
+        self,
+        field_name: str,
+        field: FieldInfo,
+        value: Any,
+        value_is_complex: bool,
+    ) -> Any:
+        if field_name == "admin_ip_allowlist" and isinstance(value, str):
+            text = value.strip()
+            if not text.startswith("["):
+                parts = [part.strip() for part in text.replace(";", ",").split(",")]
+                return [part for part in parts if part]
+        return super().prepare_field_value(  # type: ignore[misc]
+            field_name, field, value, value_is_complex
+        )
+
+
+class _CsvListEnvSource(_CsvListMixin, EnvSettingsSource):
+    pass
+
+
+class _CsvListDotEnvSource(_CsvListMixin, DotEnvSettingsSource):
+    pass
 
 
 def normalize_database_url(url: str) -> str:
@@ -51,6 +93,22 @@ class Settings(BaseSettings):
     admin_ip_allowlist: list[str] = Field(default_factory=list)
     # Label shown in the authenticator app for the TOTP account.
     admin_totp_issuer: str = "AKASH AUTH"
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return (
+            init_settings,
+            _CsvListEnvSource(settings_cls),
+            _CsvListDotEnvSource(settings_cls),
+            file_secret_settings,
+        )
 
     @model_validator(mode="after")
     def enforce_production_secrets(self) -> "Settings":

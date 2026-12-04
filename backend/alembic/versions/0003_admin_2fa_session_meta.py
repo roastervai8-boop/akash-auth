@@ -1,8 +1,14 @@
 """Add admin panel hardening columns: TOTP second factor and login metadata.
 
-Revision ID: 0003_admin_2fa_and_session_metadata
+Revision ID: 0003_admin_2fa_session_meta
 Revises: 0002_vps_versioning_and_security
 Create Date: 2026-12-03
+
+NOTE: the revision id MUST stay <= 32 characters. Alembic stores it in
+``alembic_version.version_num``, which is a VARCHAR(32) column on PostgreSQL.
+A longer id makes ``alembic upgrade head`` fail with "value too long for
+type character varying(32)", the container dies during start.sh, and the
+deployment silently rolls back to the previous build.
 """
 
 from collections.abc import Sequence
@@ -10,7 +16,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0003_admin_2fa_and_session_metadata"
+revision: str = "0003_admin_2fa_session_meta"
 down_revision: str | None = "0002_vps_versioning_and_security"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None

@@ -40,6 +40,7 @@ from app.service import (
     validate_license,
     validate_session,
 )
+from app.version import API_VERSION
 
 router = APIRouter(tags=["sdk"])
 
@@ -189,7 +190,14 @@ async def _log_login_attempt(
 
 @router.get("/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok", "service": "akash-auth", "protocol": "akash-auth/v1"}
+    # `version` is the live build marker: compare it with the release you
+    # pushed to know whether Railway actually rolled the new image out.
+    return {
+        "status": "ok",
+        "service": "akash-auth",
+        "protocol": "akash-auth/v1",
+        "version": API_VERSION,
+    }
 
 
 @router.post("/sdk/apps/verify", response_model=AppVerifyResponse)
