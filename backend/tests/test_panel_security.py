@@ -212,12 +212,18 @@ async def test_ip_allowlist_blocks_other_addresses(
 
 async def test_per_ip_spray_lockout(client: AsyncClient) -> None:
     # 20 failures across 20 different emails from one IP trips the IP bucket.
+    # The request rate limiter is reset per attempt so this exercises the
+    # lockout tier itself, not the per-minute request budget.
+    from app.rate_limit import reset_rate_limits
+
     for i in range(20):
+        reset_rate_limits()
         body = await login_payload(client, f"victim-{i}@akash.auth", f"wrong-pass-{i}")
         res = await client.post("/api/auth/login", json=body)
         assert res.status_code == 401, res.text
 
     # Any further attempt from that IP is locked regardless of email.
+    reset_rate_limits()
     final = await client.post(
         "/api/auth/login",
         json=await login_payload(client, "fresh@example.com", "whatever-123"),

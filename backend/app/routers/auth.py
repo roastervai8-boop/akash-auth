@@ -40,7 +40,7 @@ from app.antitamper import (
 from app.audit import client_ip, log_audit, user_agent
 from app.config import settings
 from app.db import get_db
-from app.deps import get_access_claims, require_admin
+from app.deps import get_access_claims, persist_revocation, require_admin
 from app.models import Admin
 from app.schemas import (
     AdminLogin,
@@ -277,12 +277,17 @@ async def logout(
     claims: dict = Depends(get_access_claims),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Revoke the presented access token immediately (jti blacklisting)."""
+    """Revoke the presented access token immediately (jti blacklisting).
+
+    The revocation is written to the database as well, so the token stays
+    dead even if the process restarts before its own expiry.
+    """
     jti = claims.get("jti")
     exp = claims.get("exp")
     if isinstance(jti, str):
         expires_at = float(exp) if isinstance(exp, (int, float)) else time.time() + 3600
         revoke_token(jti, expires_at)
+        await persist_revocation(db, jti, expires_at)
     admin_id: UUID | None = None
     sub = claims.get("sub")
     if isinstance(sub, str):
@@ -478,6 +483,7 @@ async def change_password(
     if isinstance(jti, str):
         expires_at = float(exp) if isinstance(exp, (int, float)) else time.time() + 3600
         revoke_token(jti, expires_at)
+        await persist_revocation(db, jti, expires_at)
     await log_audit(
         db,
         action="admin.password_changed",

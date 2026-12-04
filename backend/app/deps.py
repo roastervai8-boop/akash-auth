@@ -1,18 +1,33 @@
 """Shared FastAPI dependencies."""
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.antitamper import is_token_revoked
 from app.db import get_db
-from app.models import Admin
+from app.models import Admin, RevokedToken
 from app.security import decode_access_token_full
 
 _bearer = HTTPBearer(auto_error=False)
+
+
+def as_utc(value: datetime | None) -> datetime | None:
+    """Normalize a stored timestamp to an aware UTC datetime.
+
+    PostgreSQL returns timezone-aware values for TIMESTAMPTZ columns, but
+    SQLite (used by the test suite) hands back naive datetimes. Comparing a
+    naive value with an aware one raises, so every read is normalized first.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 async def get_access_claims(
@@ -35,12 +50,35 @@ async def get_access_claims(
     return claims
 
 
+async def is_jti_revoked(db: AsyncSession, jti: str) -> bool:
+    """Durable revocation check.
+
+    The in-memory blacklist is fast but dies with the process; the database
+    table keeps a logged-out token dead across restarts and redeploys.
+    """
+    if is_token_revoked(jti):
+        return True
+    row = await db.execute(select(RevokedToken.jti).where(RevokedToken.jti == jti))
+    return row.first() is not None
+
+
+async def persist_revocation(
+    db: AsyncSession, jti: str, expires_at_epoch: float
+) -> None:
+    """Write a revocation row and drop the ones that already expired."""
+    expires_at = datetime.fromtimestamp(expires_at_epoch, tz=timezone.utc)
+    existing = await db.execute(select(RevokedToken.jti).where(RevokedToken.jti == jti))
+    if existing.first() is None:
+        db.add(RevokedToken(jti=jti, expires_at=expires_at))
+    await db.execute(delete(RevokedToken).where(RevokedToken.expires_at < datetime.now(timezone.utc)))
+
+
 async def get_current_admin(
     claims: dict = Depends(get_access_claims),
     db: AsyncSession = Depends(get_db),
 ) -> Admin:
     jti = claims.get("jti")
-    if isinstance(jti, str) and is_token_revoked(jti):
+    if isinstance(jti, str) and await is_jti_revoked(db, jti):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token revoked",
@@ -60,6 +98,21 @@ async def get_current_admin(
     admin = await db.get(Admin, uuid_value)
     if admin is None or not admin.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin inactive")
+
+    # A token minted before the last credential rotation is dead even if the
+    # process restarted and the in-memory blacklist was lost.
+    issued_at = claims.get("iat")
+    changed_at = as_utc(admin.password_changed_at)
+    if (
+        isinstance(issued_at, (int, float))
+        and changed_at is not None
+        and datetime.fromtimestamp(float(issued_at), tz=timezone.utc) < changed_at
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session invalidated by credential change",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return admin
 
 

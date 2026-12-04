@@ -234,6 +234,26 @@ class AuditLog(Base):
     )
 
 
+class RevokedToken(Base):
+    """Durable access-token blacklist.
+
+    The in-memory blacklist in app.antitamper dies with the process, so a
+    redeploy would resurrect an already-logged-out token. This table keeps
+    the revocation on disk: a revoked jti stays dead across restarts until
+    its own expiry.
+    """
+
+    __tablename__ = "revoked_tokens"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    revoked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 __all__ = [
     "Admin",
     "Application",
@@ -242,6 +262,7 @@ __all__ = [
     "Device",
     "Session",
     "AuditLog",
+    "RevokedToken",
     "KeyStatus",
     "SessionStatus",
 ]
