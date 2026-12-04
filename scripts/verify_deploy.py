@@ -106,6 +106,34 @@ def main() -> int:
         f"status={status} version_in_html={version in body}",
     )
 
+    # The protected builder content must never be in the public bundle.
+    status, _, site_body = fetch(f"{SITE_URL}/")
+    if status == 200:
+        leaked = [
+            phrase
+            for phrase in (
+                "AKASH_PAGE_BUILDER_V1",
+                "Definition of done",
+                "akash_main_gate",
+                "akashMainGate",
+                "Non-negotiable rules",
+            )
+            if phrase in site_body
+        ]
+        check(
+            "protected builder content absent from site html",
+            not leaked,
+            f"leaked={leaked}" if leaked else "clean",
+        )
+
+    # The builder endpoint itself must refuse unauthenticated callers.
+    status, _, _ = fetch(f"{API_URL}/api/admin/page-builder/targets")
+    check(
+        "builder endpoint is admin-only",
+        status == 401,
+        f"status={status}",
+    )
+
     print("\nDEPLOY VERIFIED" if not failures else f"\nFAILURES: {failures}")
     return 1 if failures else 0
 
