@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.antitamper import consume_nonce, nonce_seen, should_log_run
 from app.audit import log_audit, mask_key, user_agent
 from app.db import get_db
+from app.keyguard import cooldown_seconds, record_failure, record_success
 from app.models import Session, SessionStatus
 from app.schemas import (
     AppVerifyRequest,
@@ -43,6 +44,30 @@ from app.service import (
 from app.version import API_VERSION
 
 router = APIRouter(tags=["sdk"])
+
+# Reason codes that mean "this key string was rejected". They feed the
+# brute-force budget in app/keyguard.py.
+_KEY_REJECTION_REASONS = frozenset({"INVALID_KEY", "KEY_APP_MISMATCH"})
+
+
+def _guard_key_probe(app_id: str) -> None:
+    """Block a license probe while the brute-force budget is exhausted."""
+    wait = cooldown_seconds(app_id)
+    if wait > 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="RATE_LIMITED",
+            headers={"Retry-After": str(int(wait) + 1)},
+        )
+
+
+def _score_key_probe(app_id: str, reason: str) -> None:
+    """Count a rejected key against the budget, or clear it on success."""
+    if reason in _KEY_REJECTION_REASONS:
+        record_failure(app_id)
+    else:
+        record_success(app_id)
+
 
 REASON_DESCRIPTIONS = {
     "OK": "Operation succeeded.",
@@ -266,6 +291,7 @@ async def verify_app(
 async def verify_license(
     payload: KeyStatusRequest, request: Request, db: AsyncSession = Depends(get_db)
 ) -> KeyStatusResponse:
+    _guard_key_probe(payload.app_id)
     result = await validate_license(
         db,
         app_id=payload.app_id,
@@ -278,6 +304,7 @@ async def verify_license(
         require_version=False,
         commit=True,
     )
+    _score_key_probe(payload.app_id, result.reason)
     # Startup check-in from a running EXE: one Run Details row per app+device
     # per minute, so check-ins and retries never flood the feed.
     if payload.device_id and should_log_run(f"run|lic|{payload.app_id}|{payload.device_id}"):
@@ -324,6 +351,7 @@ async def verify_license(
 async def license_status(
     payload: KeyStatusRequest, db: AsyncSession = Depends(get_db)
 ) -> KeyStatusResponse:
+    _guard_key_probe(payload.app_id)
     result = await validate_license(
         db,
         app_id=payload.app_id,
@@ -335,6 +363,7 @@ async def license_status(
         require_version=False,
         commit=False,
     )
+    _score_key_probe(payload.app_id, result.reason)
     return _key_status_response(
         payload,
         valid=result.valid,
@@ -368,6 +397,7 @@ async def user_login(
             db, payload, request, action="sdk.login_failed", reason="NONCE_REUSED"
         )
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="NONCE_REUSED")
+    _guard_key_probe(payload.app_id)
     result = await validate_license(
         db,
         app_id=payload.app_id,
@@ -380,6 +410,7 @@ async def user_login(
         require_version=True,
         commit=False,
     )
+    _score_key_probe(payload.app_id, result.reason)
     if not result.valid or result.key is None or result.application is None:
         # Capture before rollback — rollback expires ORM attributes and a
         # lazy reload here would raise MissingGreenlet.
@@ -695,7 +726,7 @@ async def validate_device(
 INTEGRATION_MANIFEST = {
     "protocol": "akash-auth/v1",
     "name": "AKASH AUTH Universal License Authentication Protocol",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "description": (
         "Machine-readable integration contract for AI coding agents and SDK authors. "
         "AKASH AUTH enforces license, device binding, application version, Ed25519 signed "
@@ -721,6 +752,15 @@ INTEGRATION_MANIFEST = {
         "Do not build your own token storage or session minting: sessions exist only as server responses to nonce-fresh logins, and replaying traffic produces no session.",
     ],
     "anti_tamper": {
+        "license_key_format": (
+            "New license keys are compact: 8 lowercase hex characters (example ea8dab6a). "
+            "Legacy AKSH-XXXX-XXXX-XXXX-XXXX keys issued before v2.6.0 stay valid, so clients "
+            "need no change. Send the key exactly as issued; lookup is case-insensitive. "
+            "Repeated rejected keys are throttled server-side: 5 failures against one APP_ID "
+            "return HTTP429 with Retry-After, and a global budget stops APP_ID rotation from "
+            "resetting the wall. Do not retry a rejected key in a tight loop - back off using "
+            "the Retry-After header."
+        ),
         "nonce_policy": (
             "client_nonce is required (>=6 chars) and single-use on /api/sdk/auth/login and "
             "/api/sdk/auth/heartbeat. Replay window is15 minutes, scoped per app (login) or per "
@@ -811,7 +851,7 @@ INTEGRATION_MANIFEST = {
             "auth": "none",
             "request": {
                 "app_id": "app_...",
-                "key_string": "AKSH-XXXX-XXXX-XXXX-XXXX",
+                "key_string": "ea8dab6a",
                 "device_id": "stable-device-uuid",
                 "platform": "windows",
                 "app_version": "1.0.0",
@@ -834,7 +874,7 @@ INTEGRATION_MANIFEST = {
             "auth": "none",
             "request": {
                 "app_id": "app_...",
-                "key_string": "AKSH-XXXX-XXXX-XXXX-XXXX",
+                "key_string": "ea8dab6a",
                 "client_nonce": "random-32-hex-nonce",
             },
             "response": {
@@ -853,7 +893,7 @@ INTEGRATION_MANIFEST = {
             "auth": "none",
             "request": {
                 "app_id": "app_...",
-                "key_string": "AKSH-XXXX-XXXX-XXXX-XXXX",
+                "key_string": "ea8dab6a",
                 "username": "user@example.com",
                 "device_id": "stable-device-uuid",
                 "platform": "windows",

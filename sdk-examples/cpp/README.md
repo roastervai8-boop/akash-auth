@@ -9,8 +9,8 @@ Requires libcurl and nlohmann/json. Link with `-lcurl`.
 int main() {
     akash::Client client("http://localhost:8000", "app_...", "");  // secret only in server builds
     try {
-        client.verifyLicense("AKSH-XXXX-XXXX-XXXX-XXXX", "stable-device-id");
-        auto result = client.authenticate("AKSH-XXXX-XXXX-XXXX-XXXX", "user", "stable-device-id");
+        client.verifyLicense("ea8dab6a", "stable-device-id");
+        auto result = client.authenticate("ea8dab6a", "user", "stable-device-id");
         client.validateSession(result.sessionToken);
         client.validateDevice(result.sessionToken, "stable-device-id");
         std::cout << "Authenticated: " << result.applicationId << '\n';

@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models import KeyStatus, SessionStatus
+from app.security import is_valid_key_format, normalize_key_string
 
 DurationLiteral = Literal["1d", "7d", "30d", "90d", "365d", "lifetime"]
 
@@ -86,6 +87,28 @@ class ApplicationCreate(BaseModel):
     enforce_version: bool = True
     update_url: str | None = Field(default=None, max_length=500)
     heartbeat_interval_sec: int = Field(default=30, ge=5, le=3600)
+    # Optional first license key, typed by the admin in the chip input.
+    initial_key: str | None = Field(default=None, max_length=32)
+    # How many extra keys to mint with the application (0 = none).
+    initial_key_count: int = Field(default=0, ge=0, le=25)
+    # Duration/device limit applied to the minted initial keys.
+    initial_key_duration: DurationLiteral = "30d"
+    initial_key_device_limit: int = Field(default=1, ge=0, le=10000)
+
+    @field_validator("initial_key")
+    @classmethod
+    def validate_initial_key(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        candidate = value.strip()
+        if not candidate:
+            return None
+        if not is_valid_key_format(candidate):
+            raise ValueError(
+                "Key must be 8 hex characters (ea8dab6a) or the legacy "
+                "AKSH-XXXX-XXXX-XXXX-XXXX format"
+            )
+        return normalize_key_string(candidate)
 
 
 class ApplicationUpdate(BaseModel):
@@ -158,6 +181,51 @@ class KeyCreate(BaseModel):
     label: str | None = Field(default=None, max_length=120)
     duration: DurationLiteral = "30d"
     device_limit: int = Field(default=1, ge=0, le=10000)
+    # Optional admin-chosen key (typed in the chip input). Omitted means the
+    # server mints one.
+    key_string: str | None = Field(default=None, max_length=32)
+
+    @field_validator("key_string")
+    @classmethod
+    def validate_key_string(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        candidate = value.strip()
+        if not candidate:
+            return None
+        if not is_valid_key_format(candidate):
+            raise ValueError(
+                "Key must be 8 hex characters (ea8dab6a) or the legacy "
+                "AKSH-XXXX-XXXX-XXXX-XXXX format"
+            )
+        return normalize_key_string(candidate)
+
+
+class KeyBulkCreate(BaseModel):
+    """Mint several keys in one call (the "how many" field in the UI)."""
+
+    application_id: str = Field(min_length=1, max_length=100)
+    count: int = Field(default=1, ge=1, le=25)
+    duration: DurationLiteral = "30d"
+    device_limit: int = Field(default=1, ge=0, le=10000)
+    label_prefix: str | None = Field(default=None, max_length=100)
+    # Optional admin-chosen key used for the first slot of the batch.
+    key_string: str | None = Field(default=None, max_length=32)
+
+    @field_validator("key_string")
+    @classmethod
+    def validate_key_string(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        candidate = value.strip()
+        if not candidate:
+            return None
+        if not is_valid_key_format(candidate):
+            raise ValueError(
+                "Key must be 8 hex characters (ea8dab6a) or the legacy "
+                "AKSH-XXXX-XXXX-XXXX-XXXX format"
+            )
+        return normalize_key_string(candidate)
 
 
 class KeyOut(ORMModel):
@@ -174,6 +242,13 @@ class KeyOut(ORMModel):
     activated_at: datetime | None = None
     last_used_at: datetime | None = None
     device_count: int = 0
+
+
+class KeyBulkOut(BaseModel):
+    """Result of a bulk mint: the keys plus the count that was created."""
+
+    count: int
+    keys: list[KeyOut]
 
 
 class KeyStatusRequest(BaseModel):

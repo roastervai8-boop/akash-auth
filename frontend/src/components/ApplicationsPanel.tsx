@@ -39,6 +39,7 @@ import {
 import { cn, copyToClipboard, formatDate } from "@/lib/utils";
 import { useToast } from "@/components/Toast";
 import { CredentialsPanel } from "@/components/CredentialsPanel";
+import { KeyChipInput, KeyChips } from "@/components/KeyChips";
 import { KeysTable } from "@/components/KeysTable";
 
 type AppSubTab = "settings" | "credentials" | "keys" | "variables" | "sessions";
@@ -54,6 +55,10 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
   const [version, setVersion] = useState("1.0.0");
   const [heartbeatSec, setHeartbeatSec] = useState(30);
   const [enforceVersion, setEnforceVersion] = useState(true);
+  // Initial license keys minted together with the application
+  const [initialKey, setInitialKey] = useState("");
+  const [initialKeyCount, setInitialKeyCount] = useState(0);
+  const [createdKeys, setCreatedKeys] = useState<KeyRecord[] | null>(null);
 
   // App list filter
   const [appSearch, setAppSearch] = useState("");
@@ -158,6 +163,8 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
     void loadSelectedDetails(selectedId);
   }, [selectedId, loadSelectedDetails]);
 
+  const initialKeyTotal = (initialKey.length === 8 ? 1 : 0) + initialKeyCount;
+
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!name.trim()) return;
@@ -168,10 +175,20 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
         version: version.trim() || "1.0.0",
         enforce_version: enforceVersion,
         heartbeat_interval_sec: Number(heartbeatSec) || 30,
+        initial_key: initialKey.length === 8 ? initialKey : null,
+        initial_key_count: initialKeyCount,
       });
-      success(`Application "${created.name}" created (v${created.version})`);
+      const minted = await listKeys(created.app_id).catch(() => [] as KeyRecord[]);
+      success(
+        minted.length > 0
+          ? `Application "${created.name}" created with ${minted.length} license key${minted.length === 1 ? "" : "s"}`
+          : `Application "${created.name}" created (v${created.version})`,
+      );
       setName("");
       setVersion("1.0.0");
+      setInitialKey("");
+      setInitialKeyCount(0);
+      setCreatedKeys(minted.length > 0 ? minted : null);
       await load();
       setSelectedId(created.app_id);
       onStatsChanged?.();
@@ -357,7 +374,83 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
             </button>
           </div>
         </form>
+
+        <div className="mt-4 grid gap-4 rounded-xl border border-white/8 bg-black/25 p-4 lg:grid-cols-[auto_auto_1fr] lg:items-center lg:gap-6">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">
+              Custom First Key (optional)
+            </label>
+            <KeyChipInput value={initialKey} onChange={setInitialKey} />
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              Type 8 hex characters, or leave it empty to let the server mint one.
+            </p>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">
+              Extra Keys to Mint
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={25}
+              className="input-field font-mono"
+              value={initialKeyCount}
+              onChange={(event) =>
+                setInitialKeyCount(Math.max(0, Math.min(25, Number(event.target.value) || 0)))
+              }
+            />
+            <p className="mt-1.5 text-[11px] text-slate-500">0 - 25 generated keys.</p>
+          </div>
+
+          <div className="lg:text-right">
+            <div className="text-xs text-slate-400">Key count on create</div>
+            <div className="mt-0.5 text-2xl font-semibold text-white">{initialKeyTotal}</div>
+            <div className="text-[11px] text-slate-500">
+              {initialKey.length === 8 ? "custom + generated" : "generated"}
+            </div>
+          </div>
+        </div>
       </div>
+
+      {createdKeys && createdKeys.length > 0 && (
+        <div className="glass animate-fade-in rounded-2xl border-emerald-500/35 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-emerald-200">
+              {createdKeys.length} license key{createdKeys.length === 1 ? "" : "s"} created
+            </h3>
+            <button
+              type="button"
+              onClick={() => setCreatedKeys(null)}
+              className="text-[11px] text-slate-500 transition hover:text-slate-300"
+            >
+              dismiss
+            </button>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {createdKeys.map((key) => (
+              <div
+                key={key.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-white/8 bg-black/30 px-3 py-2"
+              >
+                <KeyChips value={key.key_string} compact />
+                <button
+                  type="button"
+                  onClick={() =>
+                    void copyToClipboard(key.key_string).then((ok) =>
+                      ok ? success("Key copied") : toastError("Copy failed"),
+                    )
+                  }
+                  className="rounded p-1 text-slate-500 transition hover:text-violet-300"
+                  title="Copy key"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div>
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -473,10 +566,16 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                     </div>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-white/5 bg-black/25 px-3 py-2 text-center">
+                  <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-white/5 bg-black/25 px-3 py-2 text-center sm:grid-cols-4">
                     <div>
                       <div className="text-xs font-semibold text-white">{app.key_count}</div>
                       <div className="text-[10px] text-slate-500">Keys</div>
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-violet-200">
+                        {app.active_key_count}
+                      </div>
+                      <div className="text-[10px] text-slate-500">Active</div>
                     </div>
                     <div>
                       <div className="text-xs font-semibold text-white">{app.device_count}</div>

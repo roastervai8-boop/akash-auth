@@ -42,6 +42,8 @@ from app.schemas import (
     AppVariableUpsert,
     AuditLogOut,
     CredentialsOut,
+    KeyBulkCreate,
+    KeyBulkOut,
     KeyCreate,
     KeyOut,
     KeyStatusUpdate,
@@ -71,6 +73,35 @@ from app.service import (
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+# How many times a generated key may collide before the request gives up.
+_KEY_GENERATION_ATTEMPTS = 12
+
+
+async def _generate_unique_key_string(db: AsyncSession) -> str:
+    """Mint a key string that is free in the database.
+
+    The compact format is 32 bits, so a collision is possible once the table
+    grows. The unique index is the final authority; this pre-check keeps the
+    common case from raising an IntegrityError.
+    """
+    for _ in range(_KEY_GENERATION_ATTEMPTS):
+        candidate = generate_key_string()
+        existing = await db.execute(
+            select(LicenseKey.id).where(LicenseKey.key_string == candidate)
+        )
+        if existing.scalar_one_or_none() is None:
+            return candidate
+    raise HTTPException(status_code=500, detail="Could not generate a unique key")
+
+
+async def _assert_key_available(db: AsyncSession, key_string: str) -> None:
+    existing = await db.execute(
+        select(LicenseKey.id).where(LicenseKey.key_string == key_string)
+    )
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="That key already exists")
+
 
 
 @router.get("/applications", response_model=list[ApplicationOut])
@@ -163,12 +194,52 @@ async def create_application(
     )
     db.add(app)
     await db.flush()
+
+    # Initial keys minted together with the application. The admin-chosen key
+    # (typed in the chip input) comes first, then the auto-generated batch.
+    minted_keys: list[LicenseKey] = []
+    expires_at = duration_to_expiry(payload.initial_key_duration)
+    if payload.initial_key:
+        await _assert_key_available(db, payload.initial_key)
+        minted_keys.append(
+            LicenseKey(
+                key_string=payload.initial_key,
+                application_id=app.id,
+                created_by=admin.id,
+                label="initial",
+                status=KeyStatus.active,
+                expires_at=expires_at,
+                device_limit=payload.initial_key_device_limit,
+            )
+        )
+    for index in range(payload.initial_key_count):
+        minted_keys.append(
+            LicenseKey(
+                key_string=await _generate_unique_key_string(db),
+                application_id=app.id,
+                created_by=admin.id,
+                label=f"initial-{index + 1}",
+                status=KeyStatus.active,
+                expires_at=expires_at,
+                device_limit=payload.initial_key_device_limit,
+            )
+        )
+    for key in minted_keys:
+        db.add(key)
+    if minted_keys:
+        await db.flush()
+
     await log_audit(
         db,
         action="application.create",
         target_type="application",
         target_id=app.app_id,
-        details={"name": app.name, "version": app.version, "enforce_version": app.enforce_version},
+        details={
+            "name": app.name,
+            "version": app.version,
+            "enforce_version": app.enforce_version,
+            "initial_key_count": len(minted_keys),
+        },
         request=request,
         admin_id=admin.id,
     )
@@ -521,8 +592,13 @@ async def create_key(
     app = await find_application(db, payload.application_id)
     if app is None:
         raise HTTPException(status_code=404, detail="Application not found")
+    if payload.key_string:
+        await _assert_key_available(db, payload.key_string)
+        key_string = payload.key_string
+    else:
+        key_string = await _generate_unique_key_string(db)
     key = LicenseKey(
-        key_string=generate_key_string(),
+        key_string=key_string,
         application_id=app.id,
         created_by=admin.id,
         label=payload.label.strip() if payload.label else None,
@@ -541,12 +617,73 @@ async def create_key(
             "application_id": app.app_id,
             "duration": payload.duration,
             "device_limit": payload.device_limit,
+            "custom": bool(payload.key_string),
         },
         request=request,
         admin_id=admin.id,
     )
     await db.commit()
     return await key_to_out(db, key)
+
+
+@router.post("/keys/bulk", response_model=KeyBulkOut, status_code=status.HTTP_201_CREATED)
+async def create_keys_bulk(
+    payload: KeyBulkCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> KeyBulkOut:
+    """Mint several keys at once and report the exact count that was made."""
+    app = await find_application(db, payload.application_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    minted: list[LicenseKey] = []
+    expires_at = duration_to_expiry(payload.duration)
+    prefix = (payload.label_prefix or "").strip()
+    for index in range(payload.count):
+        label = f"{prefix}-{index + 1}" if prefix else None
+        if index == 0 and payload.key_string:
+            await _assert_key_available(db, payload.key_string)
+            key_string = payload.key_string
+        else:
+            key_string = await _generate_unique_key_string(db)
+        minted.append(
+            LicenseKey(
+                key_string=key_string,
+                application_id=app.id,
+                created_by=admin.id,
+                label=label,
+                status=KeyStatus.active,
+                expires_at=expires_at,
+                device_limit=payload.device_limit,
+            )
+        )
+    for key in minted:
+        db.add(key)
+    await db.flush()
+
+    for key in minted:
+        await log_audit(
+            db,
+            action="key.create",
+            target_type="license_key",
+            target_id=key.key_string,
+            details={
+                "application_id": app.app_id,
+                "duration": payload.duration,
+                "device_limit": payload.device_limit,
+                "bulk": True,
+            },
+            request=request,
+            admin_id=admin.id,
+        )
+    await db.commit()
+
+    return KeyBulkOut(
+        count=len(minted),
+        keys=[await key_to_out(db, key) for key in minted],
+    )
 
 
 @router.patch("/keys/{key_id}", response_model=KeyOut)

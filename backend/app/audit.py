@@ -36,9 +36,15 @@ def user_agent(request: Request | None) -> str | None:
 
 def mask_key(key_string: str) -> str:
     """Show only the head and tail of a license key in activity feeds."""
-    if len(key_string) <= 14:
-        return key_string
-    return f"{key_string[:9]}...{key_string[-4:]}"
+    value = (key_string or "").strip()
+    if len(value) <= 4:
+        return value
+    if len(value) <= 8:
+        # Compact key (8 hex chars): enough to identify it, middle hidden.
+        return f"{value[:3]}...{value[-2:]}"
+    if len(value) <= 14:
+        return value
+    return f"{value[:9]}...{value[-4:]}"
 
 
 async def log_audit(

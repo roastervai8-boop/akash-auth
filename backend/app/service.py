@@ -87,6 +87,32 @@ async def find_key(db: AsyncSession, identifier: str) -> LicenseKey | None:
     return result.scalar_one_or_none()
 
 
+async def find_key_by_string(db: AsyncSession, key_string: str) -> LicenseKey | None:
+    """Look a license key up by its string, tolerant of letter case.
+
+    Compact keys are stored lowercase ("ea8dab6a") and legacy keys uppercase
+    ("AKSH-XXXX-XXXX-XXXX-XXXX"), so a client that echoes back a different
+    case must still resolve. Every probe is an exact match on the unique
+    column, so the lookup stays indexed instead of scanning with lower().
+    """
+    raw = (key_string or "").strip()
+    if not raw:
+        return None
+    candidates = [raw]
+    lowered = raw.lower()
+    if lowered != raw:
+        candidates.append(lowered)
+    uppered = raw.upper()
+    if uppered != raw and uppered not in candidates:
+        candidates.append(uppered)
+    for candidate in candidates:
+        result = await db.execute(select(LicenseKey).where(LicenseKey.key_string == candidate))
+        key = result.scalar_one_or_none()
+        if key is not None:
+            return key
+    return None
+
+
 async def application_to_out(db: AsyncSession, app: Application) -> ApplicationOut:
     key_count = int(
         (
@@ -214,8 +240,7 @@ async def validate_license(
     if version_error is not None:
         return LicenseValidation(None, app, version_error)
 
-    result = await db.execute(select(LicenseKey).where(LicenseKey.key_string == key_string))
-    key = result.scalar_one_or_none()
+    key = await find_key_by_string(db, key_string)
     if key is None:
         return LicenseValidation(None, app, "INVALID_KEY")
     if key.application_id != app.id:

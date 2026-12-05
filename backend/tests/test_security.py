@@ -13,8 +13,10 @@ from app.security import (
     generate_key_string,
     hash_password,
     hash_token,
+    is_compact_key,
     is_valid_app_id_format,
     is_valid_key_format,
+    normalize_key_string,
     sign_auth_payload,
     verify_app_secret,
     verify_auth_signature,
@@ -39,6 +41,27 @@ def test_key_generation_format() -> None:
     assert key != generate_key_string()
     assert not is_valid_key_format("AKSH-IIII-IIII-IIII-IIII")
     assert not is_valid_key_format("AKSH-0000-0000-0000-0000")
+
+
+def test_compact_key_format() -> None:
+    """v2.6.0: keys are 8 lowercase hex chars (e.g. ea8dab6a)."""
+    key = generate_key_string()
+    assert len(key) == 8
+    assert is_compact_key(key)
+    assert key == key.lower()
+    assert all(char in "0123456789abcdef" for char in key)
+
+    # Legacy dashed keys are still accepted, so old clients keep working.
+    assert is_valid_key_format("AKSH-ABCD-EFGH-JKMN-PQR2")
+    assert not is_compact_key("AKSH-ABCD-EFGH-JKMN-PQR2")
+    assert not is_valid_key_format("ea8dab6")
+    assert not is_valid_key_format("ea8dab6az")
+    assert not is_valid_key_format("zzzzzzzz")
+
+    # One canonical spelling per key, whatever case the admin typed.
+    assert normalize_key_string("EA8DAB6A") == "ea8dab6a"
+    assert normalize_key_string("  ea8dab6a ") == "ea8dab6a"
+    assert normalize_key_string("aksh-abcd-efgh-jkmn-pqr2") == "AKSH-ABCD-EFGH-JKMN-PQR2"
 
 
 def test_password_hashing_and_tokens() -> None:

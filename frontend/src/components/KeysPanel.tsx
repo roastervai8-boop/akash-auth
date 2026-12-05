@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Copy, Infinity as InfinityIcon, KeyRound, Loader2, Plus, Search } from "lucide-react";
 import {
-  createKey,
+  createKeysBulk,
   listApplications,
   listKeys,
   type ApiError,
@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { cn, copyToClipboard } from "@/lib/utils";
 import { useToast } from "@/components/Toast";
+import { KeyChipInput, KeyChips } from "@/components/KeyChips";
 import { KeysTable } from "@/components/KeysTable";
 
 const DURATIONS: Array<{ value: CreateKeyInput["duration"]; label: string }> = [
@@ -36,12 +37,15 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [newKey, setNewKey] = useState<{ key: string; unlimited: boolean } | null>(null);
+  const [newKeys, setNewKeys] = useState<KeyRecord[]>([]);
   const [copiedKey, setCopiedKey] = useState(false);
   const [form, setForm] = useState({
     application_id: "",
     duration: "30d" as CreateKeyInput["duration"],
     label: "",
     device_limit: 0,
+    quantity: 1,
+    custom_key: "",
   });
 
   const load = useCallback(async () => {
@@ -74,21 +78,28 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
       toastError("Create an application first");
       return;
     }
+    const count = Math.max(1, Math.min(25, Number(form.quantity) || 1));
     setGenerating(true);
     try {
-      const created = await createKey({
+      const result = await createKeysBulk({
         application_id: form.application_id,
+        count,
         duration: form.duration,
-        label: form.label.trim() || null,
         device_limit: Number(form.device_limit),
+        label_prefix: form.label.trim() || null,
+        key_string: form.custom_key.length === 8 ? form.custom_key : null,
       });
-      setNewKey({ key: created.key_string, unlimited: created.device_limit === 0 });
+      const first = result.keys[0];
+      setNewKey(first ? { key: first.key_string, unlimited: first.device_limit === 0 } : null);
+      setNewKeys(result.keys);
       success(
-        created.device_limit === 0
-          ? "Unlimited login license key generated"
-          : "License key generated",
+        result.count === 1
+          ? first?.device_limit === 0
+            ? "Unlimited login license key generated"
+            : "License key generated"
+          : `${result.count} license keys generated`,
       );
-      setForm((current) => ({ ...current, label: "" }));
+      setForm((current) => ({ ...current, label: "", custom_key: "" }));
       await load();
       onStatsChanged?.();
     } catch (err) {
@@ -134,6 +145,11 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
     });
   }, [keys, appFilter, statusFilter, searchQuery]);
 
+  const selectedAppKeyCount = useMemo(
+    () => keys.filter((key) => key.application_app_id === form.application_id).length,
+    [keys, form.application_id],
+  );
+
   return (
     <section className="space-y-6">
       <div className="glass rounded-2xl p-6">
@@ -148,6 +164,14 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
                 Create single-device HWID keys or <strong className="text-cyan-300">∞ Unlimited</strong>{" "}
                 multi-login keys usable across any number of PCs.
               </p>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-slate-300">
+                  Total keys · {keys.length}
+                </span>
+                <span className="rounded-full border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 text-violet-200">
+                  This app · {selectedAppKeyCount}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -252,29 +276,103 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
             </div>
           </div>
         </form>
+
+        <div className="mt-4 grid gap-4 rounded-xl border border-white/8 bg-black/25 p-4 lg:grid-cols-[auto_auto_1fr] lg:items-center lg:gap-6">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">
+              Custom Key (optional)
+            </label>
+            <KeyChipInput
+              value={form.custom_key}
+              onChange={(value) => setForm((current) => ({ ...current, custom_key: value }))}
+            />
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              Type your own 8 hex characters, or leave it empty for a generated key.
+            </p>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">How Many Keys</label>
+            <input
+              type="number"
+              min={1}
+              max={25}
+              className="input-field font-mono"
+              value={form.quantity}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  quantity: Math.max(1, Math.min(25, Number(event.target.value) || 1)),
+                }))
+              }
+            />
+            <p className="mt-1.5 text-[11px] text-slate-500">1 - 25 keys per click.</p>
+          </div>
+
+          <div className="lg:text-right">
+            <div className="text-xs text-slate-400">Keys created next</div>
+            <div className="mt-0.5 text-2xl font-semibold text-white">
+              {Math.max(1, Math.min(25, Number(form.quantity) || 1))}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              {form.custom_key.length === 8 ? "custom + generated" : "generated"}
+            </div>
+          </div>
+        </div>
       </div>
 
       {newKey && (
-        <div className="glass animate-fade-in flex flex-col gap-3 rounded-2xl border-emerald-500/35 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-emerald-300">
-              New license key generated
-              {newKey.unlimited && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/35 bg-cyan-500/15 px-2 py-0.5 text-[10px] text-cyan-200">
-                  <InfinityIcon className="h-3 w-3" /> Unlimited Logins
-                </span>
-              )}
+        <div className="glass animate-fade-in flex flex-col gap-3 rounded-2xl border-emerald-500/35 p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-emerald-300">
+                {newKeys.length > 1
+                  ? `${newKeys.length} license keys generated`
+                  : "New license key generated"}
+                {newKey.unlimited && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/35 bg-cyan-500/15 px-2 py-0.5 text-[10px] text-cyan-200">
+                    <InfinityIcon className="h-3 w-3" /> Unlimited Logins
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <KeyChips value={newKey.key} />
+              </div>
             </div>
-            <div className="mt-2 break-all font-mono text-base text-white">{newKey.key}</div>
+            <button
+              type="button"
+              onClick={() => void handleCopyNewKey()}
+              className="btn-secondary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm"
+            >
+              {copiedKey ? <Check className="h-4 w-4 text-emerald-300" /> : <Copy className="h-4 w-4" />}
+              {copiedKey ? "Copied" : "Copy Key"}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleCopyNewKey()}
-            className="btn-secondary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm"
-          >
-            {copiedKey ? <Check className="h-4 w-4 text-emerald-300" /> : <Copy className="h-4 w-4" />}
-            {copiedKey ? "Copied" : "Copy Key"}
-          </button>
+
+          {newKeys.length > 1 && (
+            <div className="grid gap-2 border-t border-white/8 pt-3 sm:grid-cols-2 xl:grid-cols-3">
+              {newKeys.map((key) => (
+                <div
+                  key={key.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-white/8 bg-black/30 px-3 py-2"
+                >
+                  <KeyChips value={key.key_string} compact />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyToClipboard(key.key_string).then((ok) =>
+                        ok ? success("Key copied") : toastError("Copy failed"),
+                      )
+                    }
+                    className="rounded p-1 text-slate-500 transition hover:text-cyan-300"
+                    title="Copy key"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

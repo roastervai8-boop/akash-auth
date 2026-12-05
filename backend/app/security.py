@@ -31,9 +31,18 @@ from jose import JWTError, jwt
 from app.config import settings
 
 _password_hasher = PasswordHasher()
-_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # legacy key alphabet
 _KEY_PATTERN = re.compile(r"^AKSH-([A-HJ-NP-Z2-9]{4}-){3}[A-HJ-NP-Z2-9]{4}$")
 _APP_ID_PATTERN = re.compile(r"^app_[0-9a-f]{24}$")
+
+# Compact key format (v2.6.0): 8 lowercase hex characters, e.g. "ea8dab6a".
+# 32 bits of entropy per key is only safe because probing is throttled
+# server-side (app/keyguard.py) and every key is globally unique.
+COMPACT_KEY_LENGTH = 8
+_COMPACT_KEY_PATTERN = re.compile(r"^[0-9a-f]{8}$")
+# The legacy dashed key ("AKSH-XXXX-XXXX-XXXX-XXXX", 80 bits) stays valid so
+# every key issued before v2.6.0 keeps working with no client change.
+_LEGACY_KEY_PATTERN = _KEY_PATTERN
 
 
 def hash_password(password: str) -> str:
@@ -188,12 +197,33 @@ def generate_app_id() -> str:
 
 
 def generate_key_string() -> str:
-    groups = ["".join(secrets.choice(_ALPHABET) for _ in range(4)) for _ in range(4)]
-    return "AKSH-" + "-".join(groups)
+    """Compact license key: 8 lowercase hex characters (e.g. ea8dab6a)."""
+    return secrets.token_hex(COMPACT_KEY_LENGTH // 2)
+
+
+def is_compact_key(key_string: str) -> bool:
+    """True when the value is a compact 8-char hex key (case-insensitive)."""
+    return bool(_COMPACT_KEY_PATTERN.fullmatch((key_string or "").strip().lower()))
 
 
 def is_valid_key_format(key_string: str) -> bool:
-    return bool(_KEY_PATTERN.fullmatch(key_string))
+    """Accepts the compact format and the legacy dashed format."""
+    value = (key_string or "").strip()
+    if _COMPACT_KEY_PATTERN.fullmatch(value.lower()):
+        return True
+    return bool(_LEGACY_KEY_PATTERN.fullmatch(value))
+
+
+def normalize_key_string(key_string: str) -> str:
+    """Canonical storage form: compact keys lowercase, legacy keys uppercase.
+
+    Storing one canonical spelling keeps the unique index usable and makes a
+    case-insensitive lookup a cheap second indexed probe instead of a scan.
+    """
+    value = (key_string or "").strip()
+    if _COMPACT_KEY_PATTERN.fullmatch(value.lower()):
+        return value.lower()
+    return value.upper()
 
 
 def is_valid_app_id_format(app_id: str) -> bool:

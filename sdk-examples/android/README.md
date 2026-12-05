@@ -7,9 +7,9 @@ new Thread(() -> {
     try {
         AkashAuthClient client = new AkashAuthClient("http://localhost:8000", "app_...");
         String device = AkashAuthClient.deviceId(context);
-        client.verifyLicense("AKSH-XXXX-XXXX-XXXX-XXXX", device, "1.0.0");
+        client.verifyLicense("ea8dab6a", device, "1.0.0");
         AkashAuthClient.AuthResult auth = client.authenticate(
-                "AKSH-XXXX-XXXX-XXXX-XXXX", "user", device, "1.0.0");
+                "ea8dab6a", "user", device, "1.0.0");
         client.validateSession(auth.sessionToken);
         client.validateDevice(auth.sessionToken, device);
     } catch (AkashAuthClient.AuthException error) {

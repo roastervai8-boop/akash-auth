@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { copyToClipboard, cn, formatDate } from "@/lib/utils";
 import { useToast } from "@/components/Toast";
+import { KeyChips } from "@/components/KeyChips";
 
 interface Props {
   records: KeyRecord[];
@@ -108,10 +109,10 @@ export function KeysTable({ records, onChanged, compact = false }: Props) {
                   <button
                     type="button"
                     onClick={() => void handleCopy(key)}
-                    className="group inline-flex items-center gap-2 font-mono text-xs text-slate-100 transition hover:text-white"
+                    className="group inline-flex items-center gap-2 transition"
                     title="Copy key"
                   >
-                    {key.key_string}
+                    <KeyChips value={key.key_string} compact />
                     <Copy className="h-3 w-3 text-slate-600 transition group-hover:text-violet-300" />
                   </button>
                   {key.label && <div className="mt-1 text-[11px] text-slate-400">{key.label}</div>}

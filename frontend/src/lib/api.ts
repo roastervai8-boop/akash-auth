@@ -41,6 +41,12 @@ export interface CreateApplicationInput {
   enforce_version?: boolean;
   update_url?: string | null;
   heartbeat_interval_sec?: number;
+  /** Optional admin-chosen first key (8 hex chars). */
+  initial_key?: string | null;
+  /** How many extra keys to mint with the application (0 = none). */
+  initial_key_count?: number;
+  initial_key_duration?: "1d" | "7d" | "30d" | "90d" | "365d" | "lifetime";
+  initial_key_device_limit?: number;
 }
 
 export interface UpdateApplicationInput {
@@ -412,10 +418,35 @@ export interface CreateKeyInput {
   label: string | null;
   duration: "1d" | "7d" | "30d" | "90d" | "365d" | "lifetime";
   device_limit: number;
+  /** Optional admin-chosen key (8 hex chars). Omitted = server mints one. */
+  key_string?: string | null;
 }
 
 export async function createKey(input: CreateKeyInput): Promise<KeyRecord> {
   return apiFetch<KeyRecord>("/api/admin/keys", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export interface BulkKeyInput {
+  application_id: string;
+  count: number;
+  duration: "1d" | "7d" | "30d" | "90d" | "365d" | "lifetime";
+  device_limit: number;
+  label_prefix?: string | null;
+  /** Optional admin-chosen key used for the first slot of the batch. */
+  key_string?: string | null;
+}
+
+export interface BulkKeyResult {
+  count: number;
+  keys: KeyRecord[];
+}
+
+/** Mint several keys in one request and get the exact count back. */
+export async function createKeysBulk(input: BulkKeyInput): Promise<BulkKeyResult> {
+  return apiFetch<BulkKeyResult>("/api/admin/keys/bulk", {
     method: "POST",
     body: JSON.stringify(input),
   });

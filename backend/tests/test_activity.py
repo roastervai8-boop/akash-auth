@@ -66,7 +66,7 @@ async def test_login_details_capture_success_and_failure(client: AsyncClient) ->
     assert details["platform"] == "windows"
     assert details["reason"] == "AUTH_OK"
     assert details["key_label"] == "test key"
-    assert details["key_masked"].startswith("AKSH-")
+    assert details["key_masked"].startswith(key["key_string"][:3])
     assert details["user_agent"]
     assert success["ip_address"]  # client IP recorded
 
@@ -106,7 +106,7 @@ async def test_run_details_from_license_check_and_heartbeat(client: AsyncClient)
     assert len(lic_rows) == 1
     assert lic_rows[0]["details"]["device_id"] == "gaming-pc"
     assert lic_rows[0]["details"]["platform"] == "windows"
-    assert lic_rows[0]["details"]["key_masked"].startswith("AKSH-")
+    assert lic_rows[0]["details"]["key_masked"].startswith(key["key_string"][:3])
     assert lic_rows[0]["ip_address"]
 
     # First heartbeat of the session marks the EXE as live

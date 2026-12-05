@@ -289,10 +289,12 @@ async def test_decision_manifest_documents_signed_contract(client: AsyncClient) 
     res = await client.get("/api/integration/manifest")
     assert res.status_code == 200
     body = res.json()
-    assert body["version"] == "1.3.0"
+    assert body["version"] == "1.4.0"
     anti = body["anti_tamper"]
     assert "signed_decisions" in anti
     assert "client_side_hardening" in anti
+    assert "license_key_format" in anti
+    assert "ea8dab6a" in anti["license_key_format"]
     assert "/api/sdk/licenses/verify" in anti["signed_decisions"]
     # The four decision endpoints all advertise signature fields.
     for name in ("verify_application", "verify_license", "license_status", "device_validation"):

@@ -75,11 +75,34 @@ app.include_router(admin.router, prefix="/api")
 app.include_router(sdk.router, prefix="/api")
 
 
+def _safe_validation_errors(exc: RequestValidationError) -> list[dict]:
+    """Strip the parts of a pydantic error that are not JSON serializable.
+
+    `exc.errors()` keeps the original exception object inside "ctx", and
+    json.dumps() cannot encode a ValueError. A rejected request must answer
+    with 422 - never crash the worker.
+    """
+    errors: list[dict] = []
+    for error in exc.errors():
+        cleaned: dict = {
+            "type": str(error.get("type", "")),
+            "loc": [str(part) for part in error.get("loc", [])],
+            "msg": str(error.get("msg", "Invalid value")),
+        }
+        value = error.get("input")
+        if isinstance(value, (str, int, float, bool, type(None), list, dict)):
+            cleaned["input"] = value
+        errors.append(cleaned)
+    return errors
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    errors = _safe_validation_errors(exc)
+    detail = errors[0]["msg"] if errors else "Invalid request"
     return JSONResponse(
         status_code=422,
-        content={"detail": "Invalid request", "errors": exc.errors()},
+        content={"detail": detail, "errors": errors},
     )
 
 
