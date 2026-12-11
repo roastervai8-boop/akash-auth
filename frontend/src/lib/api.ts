@@ -452,6 +452,14 @@ export async function createKeysBulk(input: BulkKeyInput): Promise<BulkKeyResult
   });
 }
 
+/** Rewrite legacy AKSH-XXXX-XXXX-XXXX-XXXX keys to the compact 8-hex format. */
+export async function convertLegacyKeys(applicationId?: string): Promise<BulkKeyResult> {
+  return apiFetch<BulkKeyResult>("/api/admin/keys/convert-legacy", {
+    method: "POST",
+    body: JSON.stringify(applicationId ? { application_id: applicationId } : {}),
+  });
+}
+
 export async function updateKey(
   keyId: string,
   patch: { status?: "active" | "inactive" | "banned"; device_limit?: number },

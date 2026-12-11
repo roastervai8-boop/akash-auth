@@ -47,6 +47,7 @@ from app.schemas import (
     KeyCreate,
     KeyOut,
     KeyStatusUpdate,
+    LegacyKeyConvert,
     MessageResponse,
     PageBuilderRequest,
     PageBuilderResponse,
@@ -683,6 +684,62 @@ async def create_keys_bulk(
     return KeyBulkOut(
         count=len(minted),
         keys=[await key_to_out(db, key) for key in minted],
+    )
+
+
+@router.post("/keys/convert-legacy", response_model=KeyBulkOut)
+async def convert_legacy_keys(
+    request: Request,
+    payload: LegacyKeyConvert | None = None,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> KeyBulkOut:
+    """Rewrite every legacy AKSH-XXXX-XXXX-XXXX-XXXX key to a compact key.
+
+    The old string stops resolving the moment the row is rewritten, so the
+    caller must hand the returned keys to whoever holds the old one. Each
+    conversion is its own audit row with the new key as the target.
+    """
+    stmt = (
+        select(LicenseKey)
+        .where(LicenseKey.key_string.like("AKSH-%"))
+        .order_by(LicenseKey.created_at.asc())
+    )
+    if payload and payload.application_id:
+        app = await find_application(db, payload.application_id)
+        if app is None:
+            raise HTTPException(status_code=404, detail="Application not found")
+        stmt = stmt.where(LicenseKey.application_id == app.id)
+
+    legacy_keys = (await db.execute(stmt)).scalars().all()
+    app_ids = dict((await db.execute(select(Application.id, Application.app_id))).all())
+
+    converted: list[LicenseKey] = []
+    for key in legacy_keys:
+        # _generate_unique_key_string pre-checks against the table, so a
+        # converted key can never collide with an existing compact one.
+        key.key_string = await _generate_unique_key_string(db)
+        converted.append(key)
+    await db.flush()
+
+    for key in converted:
+        await log_audit(
+            db,
+            action="key.convert_legacy",
+            target_type="license_key",
+            target_id=key.key_string,
+            details={
+                "application_id": app_ids.get(key.application_id),
+                "format": "compact",
+            },
+            request=request,
+            admin_id=admin.id,
+        )
+    await db.commit()
+
+    return KeyBulkOut(
+        count=len(converted),
+        keys=[await key_to_out(db, key) for key in converted],
     )
 
 

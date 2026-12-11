@@ -756,6 +756,7 @@ INTEGRATION_MANIFEST = {
             "New license keys are compact: 8 lowercase hex characters (example ea8dab6a). "
             "Legacy AKSH-XXXX-XXXX-XXXX-XXXX keys issued before v2.6.0 stay valid, so clients "
             "need no change. Send the key exactly as issued; lookup is case-insensitive. "
+            "Admins migrate old keys to the compact format with POST /api/admin/keys/convert-legacy. "
             "Repeated rejected keys are throttled server-side: 5 failures against one APP_ID "
             "return HTTP429 with Retry-After, and a global budget stops APP_ID rotation from "
             "resetting the wall. Do not retry a rejected key in a tight loop - back off using "

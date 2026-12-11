@@ -207,3 +207,86 @@ async def test_rejected_keys_are_throttled(client: AsyncClient) -> None:
     assert cooldown_seconds(app_id) == 0
     record_failure(app_id)
     assert cooldown_seconds(app_id) == 0  # under the first tier
+
+
+async def test_legacy_keys_convert_to_compact(client: AsyncClient) -> None:
+    """POST /admin/keys/convert-legacy rewrites AKSH-... keys to 8 hex chars."""
+    headers = await admin_headers(client)
+    reset()
+    app_id = await create_app(client, headers, "Legacy Convert App")
+    legacy = "AKSH-SW2A-CR7M-3K2Q-52TQ"
+    created = await client.post(
+        "/api/admin/keys",
+        json={
+            "application_id": app_id,
+            "key_string": legacy,
+            "duration": "lifetime",
+            "device_limit": 0,
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+
+    # The long key works before conversion.
+    before = await client.post(
+        "/api/sdk/licenses/verify",
+        json={"app_id": app_id, "key_string": legacy},
+    )
+    assert before.status_code == 200
+    assert before.json()["valid"] is True
+
+    # A second app's legacy key must survive a scoped conversion.
+    other_id = await create_app(client, headers, "Other Legacy App")
+    other_legacy = "AKSH-AAAA-BBBB-CCCC-DDDD"
+    other_created = await client.post(
+        "/api/admin/keys",
+        json={"application_id": other_id, "key_string": other_legacy},
+        headers=headers,
+    )
+    assert other_created.status_code == 201, other_created.text
+
+    scoped = await client.post(
+        "/api/admin/keys/convert-legacy",
+        json={"application_id": app_id},
+        headers=headers,
+    )
+    assert scoped.status_code == 200, scoped.text
+    body = scoped.json()
+    assert body["count"] == 1
+    new_key = body["keys"][0]["key_string"]
+    assert is_compact_key(new_key)
+    assert new_key != legacy
+
+    # The old string is dead; the returned key verifies.
+    dead = await client.post(
+        "/api/sdk/licenses/verify",
+        json={"app_id": app_id, "key_string": legacy},
+    )
+    assert dead.status_code == 200
+    assert dead.json()["valid"] is False
+    alive = await client.post(
+        "/api/sdk/licenses/verify",
+        json={"app_id": app_id, "key_string": new_key},
+    )
+    assert alive.status_code == 200
+    assert alive.json()["valid"] is True
+
+    # Unscoped conversion sweeps every remaining legacy key.
+    rest = await client.post("/api/admin/keys/convert-legacy", json={}, headers=headers)
+    assert rest.status_code == 200, rest.text
+    assert rest.json()["count"] == 1
+
+    listed = await client.get("/api/admin/keys", headers=headers)
+    keys = listed.json()
+    assert len(keys) == 2
+    assert all(is_compact_key(key["key_string"]) for key in keys)
+
+    # An unknown application scopes to nothing and 404s instead of sweeping.
+    missing = await client.post(
+        "/api/admin/keys/convert-legacy",
+        json={"application_id": "app_doesnotexist"},
+        headers=headers,
+    )
+    assert missing.status_code == 404
+    again = await client.post("/api/admin/keys/convert-legacy", json={}, headers=headers)
+    assert again.json()["count"] == 0

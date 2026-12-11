@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Copy, Infinity as InfinityIcon, KeyRound, Loader2, Plus, Search } from "lucide-react";
+import { Check, Copy, Infinity as InfinityIcon, KeyRound, Loader2, Plus, RefreshCw, Search } from "lucide-react";
 import {
+  convertLegacyKeys,
   createKeysBulk,
   listApplications,
   listKeys,
@@ -38,6 +39,8 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [newKey, setNewKey] = useState<{ key: string; unlimited: boolean } | null>(null);
   const [newKeys, setNewKeys] = useState<KeyRecord[]>([]);
+  const [convertedKeys, setConvertedKeys] = useState<KeyRecord[]>([]);
+  const [converting, setConverting] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
   const [form, setForm] = useState({
     application_id: "",
@@ -149,6 +152,39 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
     () => keys.filter((key) => key.application_app_id === form.application_id).length,
     [keys, form.application_id],
   );
+
+  const legacyKeys = useMemo(
+    () => keys.filter((key) => key.key_string.toUpperCase().startsWith("AKSH-")),
+    [keys],
+  );
+
+  const handleConvertLegacy = async () => {
+    setConverting(true);
+    try {
+      const result = await convertLegacyKeys();
+      if (result.count === 0) {
+        success("No old AKSH keys left to convert");
+      } else {
+        setConvertedKeys(result.keys);
+        success(`${result.count} old AKSH key${result.count === 1 ? "" : "s"} converted to short keys`);
+      }
+      await load();
+      onStatsChanged?.();
+    } catch (err) {
+      toastError((err as ApiError).message || "Could not convert keys");
+    } finally {
+      setConverting(false);
+    }
+  };
+
+  const handleCopyConverted = async () => {
+    const joined = convertedKeys.map((key) => key.key_string).join("\n");
+    if (await copyToClipboard(joined)) {
+      success("All new keys copied");
+    } else {
+      toastError("Could not copy");
+    }
+  };
 
   return (
     <section className="space-y-6">
@@ -376,6 +412,66 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
         </div>
       )}
 
+      {convertedKeys.length > 0 && (
+        <div className="glass animate-fade-in flex flex-col gap-3 rounded-2xl border-amber-500/35 p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-widest text-amber-300">
+                {convertedKeys.length} old AKSH key{convertedKeys.length === 1 ? "" : "s"} converted —
+                share these new keys
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-400">
+                The old AKSH-XXXX-XXXX-XXXX-XXXX strings no longer work. Send each user their new
+                key.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyConverted()}
+                className="btn-secondary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm"
+              >
+                <Copy className="h-4 w-4" /> Copy All
+              </button>
+              <button
+                type="button"
+                onClick={() => setConvertedKeys([])}
+                className="btn-secondary inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+          <div className="grid gap-2 border-t border-white/8 pt-3 sm:grid-cols-2 xl:grid-cols-3">
+            {convertedKeys.map((key) => (
+              <div
+                key={key.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-white/8 bg-black/30 px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <KeyChips value={key.key_string} compact />
+                  <div className="mt-1 truncate text-[10px] text-slate-500">
+                    {key.application_name ?? key.label ?? ""}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void copyToClipboard(key.key_string).then((ok) =>
+                      ok ? success("Key copied") : toastError("Copy failed"),
+                    )
+                  }
+                  className="rounded p-1 text-slate-500 transition hover:text-cyan-300"
+                  title="Copy key"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="glass rounded-2xl p-6">
         <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
@@ -442,6 +538,33 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
             </button>
           ))}
         </div>
+
+        {legacyKeys.length > 0 && (
+          <div className="mb-4 flex flex-col gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-xs leading-relaxed text-amber-200/90">
+              <strong className="text-amber-100">
+                {legacyKeys.length} old AKSH key{legacyKeys.length === 1 ? "" : "s"}
+              </strong>{" "}
+              still use the long format. Convert to short 8-char keys — the old string stops
+              working after conversion, so give each user their new key.
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleConvertLegacy()}
+              disabled={converting}
+              className="btn-primary inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium disabled:opacity-60"
+            >
+              {converting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              {converting
+                ? "Converting..."
+                : `Convert ${legacyKeys.length} key${legacyKeys.length === 1 ? "" : "s"}`}
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <div className="flex items-center gap-2 py-8 text-sm text-slate-400">

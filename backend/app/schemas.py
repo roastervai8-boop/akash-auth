@@ -251,6 +251,13 @@ class KeyBulkOut(BaseModel):
     keys: list[KeyOut]
 
 
+class LegacyKeyConvert(BaseModel):
+    """Rewrite legacy AKSH-XXXX-XXXX-XXXX-XXXX keys to the compact format."""
+
+    # Restrict the sweep to one application; omitted means every legacy key.
+    application_id: str | None = Field(default=None, max_length=100)
+
+
 class KeyStatusRequest(BaseModel):
     app_id: str = Field(min_length=1, max_length=100)
     app_secret: str | None = Field(default=None, max_length=128)
