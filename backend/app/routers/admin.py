@@ -549,6 +549,7 @@ async def revoke_session(
 @router.get("/keys", response_model=list[KeyOut])
 async def list_keys(
     application_id: str | None = None,
+    reseller_id: str | None = None,
     db: AsyncSession = Depends(get_db),
     admin: Admin = Depends(require_admin),
 ) -> list[KeyOut]:
@@ -568,6 +569,13 @@ async def list_keys(
         if app is None:
             return []
         query = query.where(LicenseKey.application_id == app.id)
+    if reseller_id:
+        # Drill-down: only keys this reseller minted (admin overview panel).
+        try:
+            reseller_uuid = UUID(reseller_id)
+        except ValueError:
+            return []
+        query = query.where(LicenseKey.reseller_id == reseller_uuid)
     query = query.order_by(LicenseKey.created_at.desc())
     result = await db.execute(query)
     return [

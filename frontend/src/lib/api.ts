@@ -674,6 +674,11 @@ export async function listResellers(applicationId?: string): Promise<ResellerRec
   return apiFetch<ResellerRecord[]>(`/api/admin/resellers${query}`);
 }
 
+/** Drill-down: exactly the keys one reseller minted. */
+export async function listKeysByReseller(resellerId: string): Promise<KeyRecord[]> {
+  return apiFetch<KeyRecord[]>(`/api/admin/keys?reseller_id=${encodeURIComponent(resellerId)}`);
+}
+
 export async function createReseller(input: CreateResellerInput): Promise<ResellerCreated> {
   return apiFetch<ResellerCreated>("/api/admin/resellers", {
     method: "POST",

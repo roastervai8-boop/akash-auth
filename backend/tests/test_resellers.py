@@ -133,6 +133,23 @@ async def test_reseller_login_and_scoped_key_minting(client: AsyncClient) -> Non
     assert mine.status_code == 200
     assert len(mine.json()) == 3
 
+    # Admin drill-down: /admin/keys?reseller_id= returns only their keys.
+    resellers = (
+        await client.get(f"/api/admin/resellers?application_id={app_id}", headers=headers)
+    ).json()
+    theirs = await client.get(
+        f"/api/admin/keys?reseller_id={resellers[0]['id']}", headers=headers
+    )
+    assert theirs.status_code == 200
+    assert len(theirs.json()) == 3
+    # A malformed reseller id answers an empty list, not a 500.
+    bad = await client.get("/api/admin/keys?reseller_id=not-a-uuid", headers=headers)
+    assert bad.status_code == 200
+    assert bad.json() == []
+    # Without the filter the app's full stock (admin-made + reseller-made) shows.
+    everything = await client.get(f"/api/admin/keys?application_id={app_id}", headers=headers)
+    assert len(everything.json()) == 3
+
     # Stats move after the mint.
     after = (await client.get("/api/reseller/me", headers=auth)).json()
     assert after["total_keys"] == 3
