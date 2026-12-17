@@ -206,7 +206,7 @@ export function ResellersPanel({ applicationId }: { applicationId: string }) {
             onChange={(event) => setUsername(event.target.value)}
             minLength={3}
             maxLength={50}
-            pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{2,49}"
+            pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,49}"
             title="3-50 chars: letters, numbers, dot, dash, underscore"
             required
           />
