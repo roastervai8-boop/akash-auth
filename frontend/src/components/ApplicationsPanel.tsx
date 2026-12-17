@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   Trash2,
   UserX,
+  Users,
 } from "lucide-react";
 import {
   createApplication,
@@ -41,8 +42,9 @@ import { useToast } from "@/components/Toast";
 import { CredentialsPanel } from "@/components/CredentialsPanel";
 import { KeyChipInput, KeyChips } from "@/components/KeyChips";
 import { KeysTable } from "@/components/KeysTable";
+import { ResellersPanel } from "@/components/ResellersPanel";
 
-type AppSubTab = "settings" | "credentials" | "keys" | "variables" | "sessions";
+type AppSubTab = "settings" | "credentials" | "keys" | "variables" | "sessions" | "resellers";
 
 export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
   const { success, error: toastError } = useToast();
@@ -647,6 +649,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                     { id: "keys", label: `Keys (${selectedKeys.length})`, icon: KeyRound },
                     { id: "variables", label: `Server Variables (${variables.length})`, icon: Database },
                     { id: "sessions", label: `Live Sessions (${sessions.length})`, icon: Activity },
+                    { id: "resellers", label: "Resellers", icon: Users },
                   ] as const
                 ).map((item) => {
                   const Icon = item.icon;
@@ -982,6 +985,7 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
                 )}
               </div>
             )}
+            {subTab === "resellers" && <ResellersPanel applicationId={selected.app_id} />}
           </div>
 
           {subTab === "credentials" && <CredentialsPanel applicationId={selected.app_id} />}

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.antitamper import is_token_revoked
 from app.db import get_db
-from app.models import Admin, RevokedToken
+from app.models import Admin, Reseller, RevokedToken
 from app.security import decode_access_token_full
 
 _bearer = HTTPBearer(auto_error=False)
@@ -117,3 +117,46 @@ async def get_current_admin(
 
 
 require_admin = get_current_admin
+
+
+async def get_current_reseller(
+    claims: dict = Depends(get_access_claims),
+    db: AsyncSession = Depends(get_db),
+) -> Reseller:
+    """Resolve a ``role=reseller`` token into its live Reseller row.
+
+    An admin token has no role claim and dies here; a reseller token never
+    resolves an Admin row, so it dies in ``require_admin``. The two surfaces
+    are sealed from each other by the token itself.
+    """
+    if claims.get("role") != "reseller":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    jti = claims.get("jti")
+    if isinstance(jti, str) and await is_jti_revoked(db, jti):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token revoked",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    reseller_id = claims.get("sub")
+    if not isinstance(reseller_id, str):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    try:
+        uuid_value = UUID(reseller_id)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    reseller = await db.get(Reseller, uuid_value)
+    if reseller is None or not reseller.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Reseller inactive")
+    return reseller
+
+
+require_reseller = get_current_reseller

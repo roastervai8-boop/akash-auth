@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.db import create_all
 from app.rate_limit import RateLimitMiddleware
-from app.routers import admin, auth, sdk
+from app.routers import admin, auth, reseller, sdk
 
 logger = logging.getLogger("akash-auth")
 
@@ -72,6 +72,7 @@ async def security_headers_middleware(request: Request, call_next):
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
+app.include_router(reseller.router, prefix="/api")
 app.include_router(sdk.router, prefix="/api")
 
 

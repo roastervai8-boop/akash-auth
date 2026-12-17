@@ -31,6 +31,7 @@ from app.models import (
     Device,
     KeyStatus,
     LicenseKey,
+    Reseller,
     Session,
     SessionStatus,
 )
@@ -52,6 +53,10 @@ from app.schemas import (
     PageBuilderRequest,
     PageBuilderResponse,
     PageBuilderSnippet,
+    ResellerCreate,
+    ResellerCreatedOut,
+    ResellerOut,
+    ResellerUpdate,
     SessionOut,
 )
 from app.security import (
@@ -61,6 +66,8 @@ from app.security import (
     derive_signing_public_key_hex,
     generate_app_id,
     generate_key_string,
+    generate_reseller_password,
+    hash_password,
     verify_auth_signature,
 )
 from app.service import (
@@ -741,6 +748,226 @@ async def convert_legacy_keys(
         count=len(converted),
         keys=[await key_to_out(db, key) for key in converted],
     )
+
+
+# ---------------------------------------------------------------------------
+# Resellers — usernames that sell keys for one application.
+# ---------------------------------------------------------------------------
+
+
+async def _find_reseller(db: AsyncSession, reseller_id: str) -> Reseller | None:
+    try:
+        uuid_value = UUID(reseller_id)
+    except ValueError:
+        return None
+    return await db.get(Reseller, uuid_value)
+
+
+def _reseller_out(
+    reseller: Reseller,
+    app: Application | None,
+    key_count: int,
+    password: str | None = None,
+) -> ResellerCreatedOut:
+    return ResellerCreatedOut(
+        id=str(reseller.id),
+        username=reseller.username,
+        application_app_id=app.app_id if app else None,
+        application_name=app.name if app else None,
+        is_active=reseller.is_active,
+        created_at=reseller.created_at,
+        last_login_at=reseller.last_login_at,
+        key_count=key_count,
+        password=password,
+    )
+
+
+async def _reseller_key_count(db: AsyncSession, reseller_id: UUID) -> int:
+    result = await db.execute(
+        select(func.count(LicenseKey.id)).where(LicenseKey.reseller_id == reseller_id)
+    )
+    return int(result.scalar_one() or 0)
+
+
+@router.post("/resellers", response_model=ResellerCreatedOut, status_code=status.HTTP_201_CREATED)
+async def create_reseller(
+    payload: ResellerCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> ResellerCreatedOut:
+    """Create a reseller username for one application.
+
+    The password is generated server-side when not supplied and returned
+    exactly once — only its Argon2 hash is ever stored.
+    """
+    app = await find_application(db, payload.application_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    existing = await db.execute(
+        select(Reseller.id).where(Reseller.username == payload.username)
+    )
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="That username is already taken")
+
+    password = payload.password or generate_reseller_password()
+    reseller = Reseller(
+        username=payload.username,
+        password_hash=hash_password(password),
+        application_id=app.id,
+        created_by=admin.id,
+    )
+    db.add(reseller)
+    await db.flush()
+
+    await log_audit(
+        db,
+        action="reseller.create",
+        target_type="reseller",
+        target_id=reseller.username,
+        details={
+            "application_id": app.app_id,
+            "generated_password": payload.password is None,
+        },
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+
+    return _reseller_out(reseller, app, 0, password=password)
+
+
+@router.get("/resellers", response_model=list[ResellerOut])
+async def list_resellers(
+    application_id: str | None = Query(default=None, max_length=100),
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> list[ResellerOut]:
+    stmt = select(Reseller).order_by(Reseller.created_at.desc())
+    if application_id:
+        app = await find_application(db, application_id)
+        if app is None:
+            raise HTTPException(status_code=404, detail="Application not found")
+        stmt = stmt.where(Reseller.application_id == app.id)
+
+    resellers = (await db.execute(stmt)).scalars().all()
+    if not resellers:
+        return []
+
+    app_rows = {
+        row.id: row
+        for row in (
+            await db.execute(
+                select(Application).where(
+                    Application.id.in_({reseller.application_id for reseller in resellers})
+                )
+            )
+        ).scalars().all()
+    }
+    counts = dict(
+        (
+            await db.execute(
+                select(LicenseKey.reseller_id, func.count(LicenseKey.id))
+                .where(LicenseKey.reseller_id.in_({reseller.id for reseller in resellers}))
+                .group_by(LicenseKey.reseller_id)
+            )
+        ).all()
+    )
+
+    return [
+        ResellerOut(
+            id=str(reseller.id),
+            username=reseller.username,
+            application_app_id=(app_rows[reseller.application_id].app_id
+                                if reseller.application_id in app_rows else None),
+            application_name=(app_rows[reseller.application_id].name
+                              if reseller.application_id in app_rows else None),
+            is_active=reseller.is_active,
+            created_at=reseller.created_at,
+            last_login_at=reseller.last_login_at,
+            key_count=int(counts.get(reseller.id, 0)),
+        )
+        for reseller in resellers
+    ]
+
+
+@router.patch("/resellers/{reseller_id}", response_model=ResellerCreatedOut)
+async def update_reseller(
+    reseller_id: str,
+    payload: ResellerUpdate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> ResellerCreatedOut:
+    """Toggle a reseller on/off, or reset their password.
+
+    Deactivation takes effect on the next API call: ``require_reseller``
+    re-reads ``is_active`` for every request, so a disabled reseller's
+    live token dies immediately.
+    """
+    reseller = await _find_reseller(db, reseller_id)
+    if reseller is None:
+        raise HTTPException(status_code=404, detail="Reseller not found")
+    app = await db.get(Application, reseller.application_id)
+
+    if payload.is_active is not None:
+        reseller.is_active = payload.is_active
+    password = None
+    if payload.password:
+        password = payload.password
+        reseller.password_hash = hash_password(password)
+    elif payload.reset_password:
+        password = generate_reseller_password()
+        reseller.password_hash = hash_password(password)
+
+    await log_audit(
+        db,
+        action="reseller.password_reset" if password else "reseller.update",
+        target_type="reseller",
+        target_id=reseller.username,
+        details={
+            "application_id": app.app_id if app else None,
+            "is_active": reseller.is_active,
+            "password_reset": bool(password),
+        },
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+
+    return _reseller_out(
+        reseller, app, await _reseller_key_count(db, reseller.id), password=password
+    )
+
+
+@router.delete("/resellers/{reseller_id}", response_model=MessageResponse)
+async def delete_reseller(
+    reseller_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> MessageResponse:
+    """Delete a reseller. Their minted keys stay (reseller_id SET NULL),
+    so sold licenses keep working after the account is removed."""
+    reseller = await _find_reseller(db, reseller_id)
+    if reseller is None:
+        raise HTTPException(status_code=404, detail="Reseller not found")
+    app = await db.get(Application, reseller.application_id)
+    username = reseller.username
+
+    await db.delete(reseller)
+    await log_audit(
+        db,
+        action="reseller.delete",
+        target_type="reseller",
+        target_id=username,
+        details={"application_id": app.app_id if app else None},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return MessageResponse(message="Reseller deleted")
 
 
 @router.patch("/keys/{key_id}", response_model=KeyOut)

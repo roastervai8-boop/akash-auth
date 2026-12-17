@@ -91,6 +91,40 @@ class Application(Base):
     )
 
 
+class Reseller(Base):
+    """A reselling account scoped to exactly one application.
+
+    Resellers sign in with a username/password (separate from the admin
+    email login) and can only mint and read keys for their own application.
+    They never reach the admin surface: the ``role=reseller`` claim in the
+    token is rejected by ``require_admin``, and vice versa.
+    """
+
+    __tablename__ = "resellers"
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    username: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    application_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("applications.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    created_by: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("admins.id", ondelete="SET NULL"), nullable=True
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    application: Mapped["Application"] = relationship()
+
+
 class LicenseKey(Base):
     __tablename__ = "license_keys"
 
@@ -102,8 +136,16 @@ class LicenseKey(Base):
         index=True,
         nullable=False,
     )
-    created_by: Mapped[UUID] = mapped_column(
+    created_by: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("admins.id", ondelete="SET NULL"), nullable=True
+    )
+    # Set when a reseller minted this key, so the owner can see who sold what.
+    # NULL for admin-minted keys; the row survives a reseller deletion.
+    reseller_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("resellers.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
     )
     label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     status: Mapped[KeyStatus] = mapped_column(
@@ -262,6 +304,7 @@ __all__ = [
     "Device",
     "Session",
     "AuditLog",
+    "Reseller",
     "RevokedToken",
     "KeyStatus",
     "SessionStatus",

@@ -69,6 +69,26 @@ def create_access_token(subject: str) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
+def create_reseller_token(subject: str) -> str:
+    """Reseller session token.
+
+    Same signing key and expiry as an admin token, plus a ``role`` claim.
+    That claim is the boundary: ``require_reseller`` demands it and
+    ``require_admin`` implicitly rejects it (the subject is a reseller id,
+    which never resolves to an Admin row either way).
+    """
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": subject,
+        "role": "reseller",
+        "jti": secrets.token_urlsafe(18),
+        "iat": now,
+        "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
+        "iss": "akash-auth",
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
 def decode_access_token_full(token: str) -> dict | None:
     """Validate an access token and return every claim, or None if invalid."""
     try:
@@ -199,6 +219,11 @@ def generate_app_id() -> str:
 def generate_key_string() -> str:
     """Compact license key: 8 lowercase hex characters (e.g. ea8dab6a)."""
     return secrets.token_hex(COMPACT_KEY_LENGTH // 2)
+
+
+def generate_reseller_password() -> str:
+    """Auto-minted reseller password: 16 URL-safe chars (~95 bits)."""
+    return secrets.token_urlsafe(10)
 
 
 def is_compact_key(key_string: str) -> bool:

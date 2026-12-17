@@ -1,5 +1,6 @@
 """Pydantic request and response schemas."""
 
+import re
 from datetime import datetime
 from enum import Enum
 from typing import Literal
@@ -256,6 +257,108 @@ class LegacyKeyConvert(BaseModel):
 
     # Restrict the sweep to one application; omitted means every legacy key.
     application_id: str | None = Field(default=None, max_length=100)
+
+
+# ---------------------------------------------------------------------------
+# Resellers — a username/password account scoped to one application.
+# ---------------------------------------------------------------------------
+
+_USERNAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{2,49}")
+
+
+class ResellerCreate(BaseModel):
+    application_id: str = Field(min_length=1, max_length=100)
+    username: str = Field(min_length=3, max_length=50)
+    # Omitted = the server mints a strong password and returns it once.
+    password: str | None = Field(default=None, min_length=8, max_length=200)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        candidate = value.strip().lower()
+        if not _USERNAME_PATTERN.fullmatch(candidate):
+            raise ValueError(
+                "Username must be 3-50 characters: a-z, 0-9, dot, dash or "
+                "underscore, starting with a letter or number"
+            )
+        return candidate
+
+
+class ResellerOut(BaseModel):
+    id: str
+    username: str
+    application_app_id: str | None = None
+    application_name: str | None = None
+    is_active: bool
+    created_at: datetime
+    last_login_at: datetime | None = None
+    key_count: int = 0
+
+
+class ResellerCreatedOut(ResellerOut):
+    """Create/reset response — ``password`` is only ever present here."""
+
+    password: str | None = None
+
+
+class ResellerUpdate(BaseModel):
+    is_active: bool | None = None
+    # Setting a password resets it; the old one stops working immediately.
+    password: str | None = Field(default=None, min_length=8, max_length=200)
+    # reset_password=True mints a fresh random password and returns it once —
+    # used by the admin panel's "Reset PW" button when no password is typed.
+    reset_password: bool = False
+
+
+class ResellerLogin(BaseModel):
+    username: str = Field(min_length=1, max_length=50)
+    password: str = Field(min_length=1, max_length=200)
+    # Same signed single-use challenge as the admin login (GET /auth/challenge).
+    challenge: str | None = Field(default=None, max_length=128)
+    challenge_expires_at: int | None = None
+    challenge_sig: str | None = Field(default=None, max_length=128)
+
+
+class ResellerAppInfo(BaseModel):
+    app_id: str
+    name: str
+    version: str
+    enforce_version: bool
+    heartbeat_interval_sec: int
+
+
+class ResellerMeOut(BaseModel):
+    id: str
+    username: str
+    application: ResellerAppInfo
+    total_keys: int = 0
+    active_keys: int = 0
+    unlimited_keys: int = 0
+
+
+class ResellerKeyCreate(BaseModel):
+    """What a reseller may mint: keys for their own app, nothing else."""
+
+    count: int = Field(default=1, ge=1, le=25)
+    duration: DurationLiteral = "30d"
+    device_limit: int = Field(default=1, ge=0, le=10000)
+    label_prefix: str | None = Field(default=None, max_length=100)
+    key_string: str | None = Field(default=None, max_length=32)
+
+    @field_validator("key_string")
+    @classmethod
+    def validate_key_string(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        candidate = value.strip()
+        if not candidate:
+            return None
+        if not is_valid_key_format(candidate):
+            raise ValueError(
+                "Key must be 8 hex characters (ea8dab6a) or the legacy "
+                "AKSH-XXXX-XXXX-XXXX-XXXX format"
+            )
+        return normalize_key_string(candidate)
 
 
 class KeyStatusRequest(BaseModel):

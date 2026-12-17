@@ -40,6 +40,7 @@ _MAX_BUCKETS = 50_000
 _PATH_LIMITS: dict[str, int] = {
     "/api/auth/login": 10,
     "/api/auth/challenge": 30,
+    "/api/reseller/login": 10,
     "/api/auth/2fa/enable": 6,
     "/api/auth/2fa/disable": 6,
     "/api/auth/change-password": 6,

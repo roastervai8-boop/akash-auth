@@ -7,6 +7,8 @@ import {
 
 const BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 export const TOKEN_KEY = "akash_auth_token";
+/** Reseller sessions live in their own bucket — never the admin's. */
+export const RESELLER_TOKEN_KEY = "akash_reseller_token";
 
 export type { ChallengeTicket };
 
@@ -149,6 +151,20 @@ export function clearToken(): void {
   window.sessionStorage.removeItem(TOKEN_KEY);
 }
 
+export function getResellerToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.sessionStorage.getItem(RESELLER_TOKEN_KEY);
+}
+
+export function setResellerToken(token: string): void {
+  window.sessionStorage.setItem(RESELLER_TOKEN_KEY, token);
+}
+
+export function clearResellerToken(): void {
+  if (typeof window === "undefined") return;
+  window.sessionStorage.removeItem(RESELLER_TOKEN_KEY);
+}
+
 /** Window event fired when the server rejects the current session (401). */
 export const UNAUTHORIZED_EVENT = "akash:unauthorized";
 
@@ -226,6 +242,64 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   return payload as T;
 }
+
+/**
+ * Same contract as `apiFetch`, but authenticates with the reseller bucket
+ * and never touches the admin session: a 401 here kills only the reseller
+ * token and fires its own event, so the two surfaces stay sealed.
+ */
+async function resellerFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const token = getResellerToken();
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError("Cannot reach the AKASH AUTH API. Check that the backend is running.", 0);
+  }
+
+  const text = await response.text();
+  let payload: unknown = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+
+  if (response.status === 401) {
+    clearResellerToken();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event(RESELLER_UNAUTHORIZED_EVENT));
+    }
+  }
+
+  if (!response.ok) {
+    const errorPayload = payload as ApiErrorPayload | null;
+    let message = `Request failed (${response.status})`;
+    if (errorPayload?.detail) {
+      message = typeof errorPayload.detail === "string"
+        ? errorPayload.detail
+        : errorPayload.detail.map((item) => item.msg ?? "Invalid input").join(", ");
+    } else if (errorPayload?.message) {
+      message = errorPayload.message;
+    }
+    throw new ApiError(message, response.status);
+  }
+
+  return payload as T;
+}
+
+/** Window event fired when the server rejects a reseller session (401). */
+export const RESELLER_UNAUTHORIZED_EVENT = "akash:reseller-unauthorized";
 
 export interface PasswordChangeInput {
   current_password: string;
@@ -565,6 +639,132 @@ export async function checkHealth(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Resellers — admin management (admin token) + the reseller's own surface
+// (reseller token). The two never share a fetch path.
+// ---------------------------------------------------------------------------
+
+export interface ResellerRecord {
+  id: string;
+  username: string;
+  application_app_id: string | null;
+  application_name: string | null;
+  is_active: boolean;
+  created_at: string;
+  last_login_at: string | null;
+  key_count: number;
+}
+
+export interface ResellerCreated extends ResellerRecord {
+  /** Present only on create/reset — the one time the password is visible. */
+  password: string | null;
+}
+
+export interface CreateResellerInput {
+  application_id: string;
+  username: string;
+  /** Omitted = server mints a strong password and returns it once. */
+  password?: string;
+}
+
+export async function listResellers(applicationId?: string): Promise<ResellerRecord[]> {
+  const query = applicationId ? `?application_id=${encodeURIComponent(applicationId)}` : "";
+  return apiFetch<ResellerRecord[]>(`/api/admin/resellers${query}`);
+}
+
+export async function createReseller(input: CreateResellerInput): Promise<ResellerCreated> {
+  return apiFetch<ResellerCreated>("/api/admin/resellers", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateReseller(
+  resellerId: string,
+  patch: { is_active?: boolean; password?: string; reset_password?: boolean },
+): Promise<ResellerCreated> {
+  return apiFetch<ResellerCreated>(`/api/admin/resellers/${encodeURIComponent(resellerId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteReseller(resellerId: string): Promise<void> {
+  await apiFetch<{ message: string }>(`/api/admin/resellers/${encodeURIComponent(resellerId)}`, {
+    method: "DELETE",
+  });
+}
+
+export interface ResellerAppInfo {
+  app_id: string;
+  name: string;
+  version: string;
+  enforce_version: boolean;
+  heartbeat_interval_sec: number;
+}
+
+export interface ResellerSession {
+  id: string;
+  username: string;
+  application: ResellerAppInfo;
+  total_keys: number;
+  active_keys: number;
+  unlimited_keys: number;
+}
+
+export interface ResellerKeyInput {
+  count: number;
+  duration: "1d" | "7d" | "30d" | "90d" | "365d" | "lifetime";
+  device_limit: number;
+  label_prefix?: string | null;
+}
+
+/** Reseller sign-in: fresh signed challenge, token into the reseller bucket. */
+export async function resellerLogin(
+  username: string,
+  password: string,
+  challenge?: ChallengeTicket,
+): Promise<void> {
+  const body: Record<string, unknown> = { username, password };
+  if (challenge) {
+    body.challenge = challenge.challenge;
+    body.challenge_expires_at = challenge.expires_at;
+    body.challenge_sig = challenge.challenge_sig;
+  }
+  const result = await resellerFetch<{ access_token: string; token_type: string }>(
+    "/api/reseller/login",
+    { method: "POST", body: JSON.stringify(body) },
+  );
+  setResellerToken(result.access_token);
+}
+
+/** Server vouching for the stored reseller token — the boot gate. */
+export async function resellerSessionCheck(): Promise<ResellerSession> {
+  return resellerFetch<ResellerSession>("/api/reseller/me");
+}
+
+export async function resellerLogout(): Promise<void> {
+  try {
+    await resellerFetch<{ status: string }>("/api/reseller/logout", { method: "POST" });
+  } catch {
+    // Server unreachable: the local token is cleared regardless.
+  }
+  clearResellerToken();
+}
+
+/** Keys this reseller minted — never the owner's wider stock. */
+export async function resellerListKeys(): Promise<KeyRecord[]> {
+  return resellerFetch<KeyRecord[]>("/api/reseller/keys");
+}
+
+/** Mint keys for the reseller's own application only (server-enforced). */
+export async function resellerCreateKeys(input: ResellerKeyInput): Promise<BulkKeyResult> {
+  return resellerFetch<BulkKeyResult>("/api/reseller/keys", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export { BASE_URL };
