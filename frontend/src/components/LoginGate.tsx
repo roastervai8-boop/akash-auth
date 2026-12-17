@@ -6,7 +6,6 @@ import {
   Infinity as InfinityIcon,
   Loader2,
   Lock,
-  LogOut,
   Mail,
   RefreshCw,
   ShieldCheck,
@@ -32,6 +31,9 @@ import {
 import { installAntiInspectGuard, verifySessionLive } from "@/lib/panel-guard";
 import { SITE_VERSION_LABEL } from "@/lib/site-version";
 import { useToast } from "@/components/Toast";
+// Type-only: erased at build time, so the panel bundle still loads only
+// after the server vouches for the session.
+import type { DashboardProps } from "@/components/Dashboard";
 
 /**
  * Zero-trust gate.
@@ -53,7 +55,7 @@ export function LoginGate() {
   const { success, error: toastError } = useToast();
   const [ready, setReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
-  const [Dashboard, setDashboard] = useState<React.ComponentType | null>(null);
+  const [Dashboard, setDashboard] = useState<React.ComponentType<DashboardProps> | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
@@ -180,33 +182,12 @@ export function LoginGate() {
     const DashboardComponent = Dashboard;
     return (
       <div>
-        <div className="border-b border-white/6 bg-white/[0.02] backdrop-blur-xl">
-          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-2 sm:px-6 lg:px-8">
-            <span className="badge-pulse inline-flex items-center pl-6 text-[11px] font-medium tracking-wide text-emerald-400/90">
-              Authenticated Admin Session · Ed25519 &amp; Version Enforcement Active
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSecurityOpen(true)}
-                className="btn-secondary inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Security
-              </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="btn-secondary inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Logout
-              </button>
-            </div>
-          </div>
-        </div>
         {DashboardComponent ? (
-          <DashboardComponent />
+          <DashboardComponent
+            adminEmail={email}
+            onOpenSecurity={() => setSecurityOpen(true)}
+            onLogout={handleLogout}
+          />
         ) : (
           <div className="flex min-h-[50vh] items-center justify-center">
             <div className="flex flex-col items-center gap-3">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, Loader2, RefreshCw, Shield } from "lucide-react";
 import { listAuditLogs, type ApiError, type AuditLogRecord } from "@/lib/api";
 import { cn, formatDate } from "@/lib/utils";
@@ -19,7 +19,12 @@ function actionTone(action: string): string {
   return "border-violet-500/30 bg-violet-500/12 text-violet-200";
 }
 
-export function AuditLogsPanel() {
+export function AuditLogsPanel({
+  applicationId,
+}: {
+  /** Public app id selected in the sidebar's ACTIVE APPLICATION switcher. */
+  applicationId?: string | null;
+}) {
   const { error: toastError } = useToast();
   const [logs, setLogs] = useState<AuditLogRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -40,7 +45,21 @@ export function AuditLogsPanel() {
     void load();
   }, [load]);
 
-  const visible = filter === "all" ? logs : logs.filter((row) => row.target_type === filter);
+  const visible = useMemo(() => {
+    const byType =
+      filter === "all" ? logs : logs.filter((row) => row.target_type === filter);
+    if (!applicationId) return byType;
+    // Application actions carry the public app_id as the target; key and
+    // session actions carry it inside the details payload.
+    return byType.filter((row) => {
+      const details = (row.details ?? {}) as Record<string, unknown>;
+      const candidates = [details.application_id, details.app_id, details.application_app_id];
+      if (candidates.some((value) => typeof value === "string" && value === applicationId)) {
+        return true;
+      }
+      return row.target_id === applicationId;
+    });
+  }, [logs, filter, applicationId]);
 
   return (
     <section className="glass rounded-2xl p-6">
@@ -97,7 +116,7 @@ export function AuditLogsPanel() {
         </div>
       ) : visible.length === 0 ? (
         <div className="rounded-xl border border-dashed border-white/10 px-4 py-10 text-center text-sm text-slate-500">
-          No audit events recorded for this filter.
+          No audit events recorded for this filter{applicationId ? " and application" : ""}.
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-white/8 bg-black/25">

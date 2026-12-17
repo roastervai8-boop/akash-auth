@@ -178,7 +178,14 @@ function columnsFor(kind: Kind): Column[] {
   return [time, source, device, app, platform, status, ip];
 }
 
-export function ActivityPanel({ kind }: { kind: Kind }) {
+export function ActivityPanel({
+  kind,
+  applicationId,
+}: {
+  kind: Kind;
+  /** Public app id selected in the sidebar's ACTIVE APPLICATION switcher. */
+  applicationId?: string | null;
+}) {
   const { error: toastError } = useToast();
   const [rows, setRows] = useState<AuditLogRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -200,6 +207,17 @@ export function ActivityPanel({ kind }: { kind: Kind }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Scope the feed to the application picked in the rail. Rows carry the
+  // public app_id in their details payload.
+  const visibleRows = useMemo(() => {
+    if (!applicationId) return rows;
+    return rows.filter((row) => {
+      const details = (row.details ?? {}) as Record<string, unknown>;
+      const id = details.app_id;
+      return typeof id === "string" && id === applicationId;
+    });
+  }, [rows, applicationId]);
 
   return (
     <section className="glass rounded-2xl p-6">
@@ -226,9 +244,9 @@ export function ActivityPanel({ kind }: { kind: Kind }) {
         <div className="flex items-center gap-2 py-10 text-sm text-slate-400">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading {cfg.title.toLowerCase()}...
         </div>
-      ) : rows.length === 0 ? (
+      ) : visibleRows.length === 0 ? (
         <div className="rounded-xl border border-dashed border-white/10 px-4 py-10 text-center text-sm text-slate-500">
-          {cfg.empty}
+          {applicationId ? "No activity for the selected application yet." : cfg.empty}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-white/8 bg-black/25">
@@ -243,7 +261,7 @@ export function ActivityPanel({ kind }: { kind: Kind }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {visibleRows.map((row) => (
                 <tr key={row.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
                   {columns.map((column) => (
                     <td key={column.header} className="px-4 py-3 align-top">

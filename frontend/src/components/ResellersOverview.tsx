@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -42,7 +42,14 @@ import { KeyChips } from "@/components/KeyChips";
  * The per-application "Resellers" sub-tab inside an app's detail view
  * stays as the scoped drill-down; this panel is the fleet-wide view.
  */
-export function ResellersOverview({ onChanged }: { onChanged?: () => void }) {
+export function ResellersOverview({
+  onChanged,
+  applicationId,
+}: {
+  onChanged?: () => void;
+  /** Public app id selected in the sidebar's ACTIVE APPLICATION switcher. */
+  applicationId?: string | null;
+}) {
   const { success, error: toastError } = useToast();
   const [resellers, setResellers] = useState<ResellerRecord[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
@@ -80,6 +87,21 @@ export function ResellersOverview({ onChanged }: { onChanged?: () => void }) {
 
   const totalKeysMinted = resellers.reduce((sum, row) => sum + row.key_count, 0);
   const activeCount = resellers.filter((row) => row.is_active).length;
+
+  // The rail's ACTIVE APPLICATION switcher scopes the fleet table; the create
+  // form defaults to the same application.
+  const visibleResellers = useMemo(
+    () =>
+      applicationId
+        ? resellers.filter((row) => row.application_app_id === applicationId)
+        : resellers,
+    [resellers, applicationId],
+  );
+
+  useEffect(() => {
+    if (!applicationId) return;
+    setAppId(applicationId);
+  }, [applicationId]);
 
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -301,7 +323,7 @@ export function ResellersOverview({ onChanged }: { onChanged?: () => void }) {
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-violet-300" />
             <h3 className="text-sm font-semibold text-white">All resellers</h3>
-            <span className="text-[11px] text-slate-500">({resellers.length})</span>
+            <span className="text-[11px] text-slate-500">({visibleResellers.length})</span>
           </div>
           <button
             type="button"
@@ -316,7 +338,7 @@ export function ResellersOverview({ onChanged }: { onChanged?: () => void }) {
           <div className="flex items-center gap-2 text-sm text-slate-400">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading resellers...
           </div>
-        ) : resellers.length === 0 ? (
+        ) : visibleResellers.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-xs text-slate-500">
             No resellers yet. Create a username above — pick the application it sells for.
           </div>
@@ -335,7 +357,7 @@ export function ResellersOverview({ onChanged }: { onChanged?: () => void }) {
                 </tr>
               </thead>
               <tbody>
-                {resellers.map((row) => (
+                {visibleResellers.map((row) => (
                   <Fragment key={row.id}>
                     <tr className="border-b border-white/5">
                       <td className="px-3 py-3 text-slate-500">

@@ -28,7 +28,14 @@ const DURATIONS: Array<{ value: CreateKeyInput["duration"]; label: string }> = [
 
 type StatusFilter = "all" | KeyRecord["status"] | "unlimited";
 
-export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
+export function KeysPanel({
+  onStatsChanged,
+  activeApplicationId,
+}: {
+  onStatsChanged?: () => void;
+  /** Public app id selected in the sidebar's ACTIVE APPLICATION switcher. */
+  activeApplicationId?: string | null;
+}) {
   const { success, error: toastError } = useToast();
   const [applications, setApplications] = useState<Application[]>([]);
   const [keys, setKeys] = useState<KeyRecord[]>([]);
@@ -74,6 +81,22 @@ export function KeysPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The rail's ACTIVE APPLICATION switcher drives the table filter and the
+  // application that new keys are minted for.
+  useEffect(() => {
+    if (!activeApplicationId) return;
+    setAppFilter((current) => {
+      const match = applications.find((app) => app.app_id === activeApplicationId);
+      if (!match) return current;
+      return match.id;
+    });
+    setForm((current) =>
+      current.application_id === activeApplicationId
+        ? current
+        : { ...current, application_id: activeApplicationId },
+    );
+  }, [activeApplicationId, applications]);
 
   const handleGenerate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

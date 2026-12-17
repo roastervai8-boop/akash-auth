@@ -46,7 +46,14 @@ import { ResellersPanel } from "@/components/ResellersPanel";
 
 type AppSubTab = "settings" | "credentials" | "keys" | "variables" | "sessions" | "resellers";
 
-export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => void }) {
+export function ApplicationsPanel({
+  onStatsChanged,
+  focusApplicationId,
+}: {
+  onStatsChanged?: () => void;
+  /** Public app id selected in the sidebar's ACTIVE APPLICATION switcher. */
+  focusApplicationId?: string | null;
+}) {
   const { success, error: toastError } = useToast();
   const [applications, setApplications] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
@@ -144,6 +151,12 @@ export function ApplicationsPanel({ onStatsChanged }: { onStatsChanged?: () => v
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Opening the panel lands on the application selected in the rail.
+  useEffect(() => {
+    if (!focusApplicationId) return;
+    setSelectedId(focusApplicationId);
+  }, [focusApplicationId]);
 
   const selected = useMemo(
     () => applications.find((app) => app.app_id === selectedId) ?? null,
