@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   Code2,
-  CreditCard,
   History,
   KeyRound,
   LayoutGrid,
@@ -332,17 +331,6 @@ export function DashboardSidebar({
               </button>
             )}
           </div>
-
-          <a
-            href="/reseller"
-            className="block rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 transition hover:border-violet-500/40 hover:bg-violet-500/[0.07]"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[13px] font-semibold text-white">Seller Access</span>
-              <CreditCard className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            </div>
-            <div className="mt-1 font-mono text-[11px] tracking-wide text-slate-500">Lifetime</div>
-          </a>
         </div>
       </aside>
     </>
