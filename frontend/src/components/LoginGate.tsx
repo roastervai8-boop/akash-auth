@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Activity,
   Infinity as InfinityIcon,
+  KeyRound,
   Loader2,
   Lock,
-  Mail,
   RefreshCw,
+  User,
   ShieldCheck,
 } from "lucide-react";
 import {
@@ -272,6 +274,20 @@ export function LoginGate() {
         <div className="glass animate-fade-in-up relative mx-auto w-full max-w-md overflow-hidden rounded-2xl p-8">
           <div className="orb -right-16 -top-16 h-44 w-44 bg-violet-600/30" aria-hidden="true" />
 
+          <div className="relative mb-6 grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+            <span className="flex items-center justify-center gap-1.5 rounded-lg bg-violet-600/90 px-3 py-2 text-xs font-semibold text-white shadow-sm">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Admin Login
+            </span>
+            <Link
+              href="/reseller"
+              className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-400 transition hover:bg-white/[0.05] hover:text-white"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              Reseller Login
+            </Link>
+          </div>
+
           <div className="relative mb-7 text-center">
             <div className="logo-tile relative mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl">
               <ShieldCheck className="h-7 w-7 text-white" />
@@ -284,16 +300,16 @@ export function LoginGate() {
 
           <form onSubmit={handleSubmit} className="relative space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-300">Email</label>
+              <label className="mb-1.5 block text-xs font-medium text-slate-300">Username</label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <input
-                  type="email"
+                  type="text"
                   className="input-field pl-9"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  placeholder="admin@example.com"
-                  autoComplete="email"
+                  placeholder="akash123456789"
+                  autoComplete="username"
                   required
                 />
               </div>
