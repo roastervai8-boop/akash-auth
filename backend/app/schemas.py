@@ -28,7 +28,7 @@ class ORMModel(BaseModel):
 
 
 class AdminLogin(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=1, max_length=200)
     totp_code: str | None = Field(default=None, max_length=12)
     # Server-signed single-use challenge. Missing/forged/expired values are
@@ -40,7 +40,7 @@ class AdminLogin(BaseModel):
 
 class AdminOut(ORMModel):
     id: str
-    email: EmailStr
+    email: str
     is_active: bool
     created_at: datetime
     totp_enabled: bool = False
