@@ -226,12 +226,12 @@ export function DashboardSidebar({
       >
         {/* ── Brand ─────────────────────────────────────────── */}
         <div className="flex items-center gap-3 border-b border-white/8 px-5 py-4">
-          <div className="logo-tile relative flex h-9 w-9 items-center justify-center rounded-xl">
-            <span className="text-sm font-extrabold tracking-tight text-white">A</span>
+          <div className="logo-tile relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl">
+            <img src="/logo.webp" alt="CHEAT 777" className="h-full w-full object-cover" />
           </div>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="flex items-center gap-2">
-              <span className="truncate text-sm font-bold tracking-wide text-white">AKASH AUTH</span>
+              <span className="truncate text-sm font-bold tracking-wide text-white">CHEAT 777</span>
               <span className="shrink-0 rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-widest text-violet-300">
                 {SITE_VERSION_LABEL}
               </span>

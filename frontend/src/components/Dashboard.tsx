@@ -170,7 +170,7 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
             <Menu className="h-4 w-4" />
           </button>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-bold tracking-wide text-white">AKASH AUTH</div>
+            <div className="truncate text-sm font-bold tracking-wide text-white">CHEAT 777</div>
             <div className="truncate text-[10px] uppercase tracking-[0.2em] text-slate-500">
               {activeApp ? `${activeApp.name} · v${activeApp.version}` : SITE_VERSION_LABEL}
             </div>
@@ -211,13 +211,13 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
             <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <div className="flex flex-wrap items-center gap-3.5">
-                  <div className="logo-tile relative flex h-12 w-12 items-center justify-center rounded-2xl">
-                    <ShieldCheck className="h-6 w-6 text-white" />
+                  <div className="logo-tile relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-2xl">
+                    <img src="/logo.webp" alt="CHEAT 777" className="h-full w-full object-cover" />
                   </div>
                   <div>
                     <div className="flex flex-wrap items-center gap-2.5">
                       <h1 className="text-gradient text-2xl font-extrabold tracking-tight sm:text-3xl">
-                        AKASH AUTH
+                        CHEAT 777
                       </h1>
                       <span className="badge-pulse rounded-full border border-emerald-500/35 bg-emerald-500/10 py-0.5 pl-6 pr-2.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
                         VPS Security {SITE_VERSION_LABEL}

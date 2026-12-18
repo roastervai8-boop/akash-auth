@@ -169,8 +169,8 @@ export function LoginGate() {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">
-          <div className="logo-tile relative flex h-11 w-11 animate-pulse items-center justify-center rounded-xl">
-            <ShieldCheck className="h-5 w-5 text-white" />
+          <div className="logo-tile relative flex h-11 w-11 animate-pulse items-center justify-center overflow-hidden rounded-xl">
+            <img src="/logo.webp" alt="CHEAT 777" className="h-full w-full object-cover" />
           </div>
           <Loader2 className="h-5 w-5 animate-spin text-violet-400" />
         </div>
@@ -217,7 +217,7 @@ export function LoginGate() {
       <div className="grid w-full items-center gap-10 lg:grid-cols-2">
         <div className="hidden space-y-7 lg:block">
           <div className="badge-pulse animate-fade-in-up inline-flex items-center gap-2 rounded-full border border-violet-500/35 bg-violet-500/10 py-1 pl-7 pr-3.5 text-xs font-medium text-violet-200">
-            <ShieldCheck className="h-3.5 w-3.5" /> AKASH AUTH · VPS Security Console · {SITE_VERSION_LABEL}
+            <ShieldCheck className="h-3.5 w-3.5" /> CHEAT 777 · VPS Security Console · {SITE_VERSION_LABEL}
           </div>
           <h1
             className="animate-fade-in-up text-4xl font-bold leading-[1.12] tracking-tight text-white xl:text-5xl"
