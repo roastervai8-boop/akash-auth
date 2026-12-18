@@ -8,7 +8,12 @@ __pycache__/
 *.egg-info/
 node_modules/
 .next/
+.next-*/
+out/
 *.tsbuildinfo
+# WorkBuddy published-app markers
+*.genie
+.workbuddy/
 # Compiled SDK test binaries (built locally, never shipped)
 sdk-examples/**/*.exe
 sdk-examples/**/*.obj

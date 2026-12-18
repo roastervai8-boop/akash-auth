@@ -56,9 +56,36 @@ export interface ChallengeTicket {
   challenge_sig: string;
 }
 
+/**
+ * Share code for hosted preview gateways.
+ *
+ * Some publishing gateways put the app behind a share-code URL. When
+ * NEXT_PUBLIC_API_SHARE_CODE is set, every API call carries it, so the
+ * gateway lets the request through to the API. Empty in normal deployments.
+ */
+const SHARE_CODE = (process.env.NEXT_PUBLIC_API_SHARE_CODE ?? "").trim();
+
+/**
+ * True when the API sits behind a publishing gateway.
+ *
+ * Such gateways rewrite the Authorization header with their own credential,
+ * so the real session token is sent in a dedicated header as well.
+ */
+export function behindGateway(): boolean {
+  return SHARE_CODE.length > 0;
+}
+
+/** Build a full API URL, appending the share code when one is configured. */
+export function withShareCode(base: string, path: string): string {
+  const cleanBase = base.replace(/\/$/, "");
+  if (!SHARE_CODE) return `${cleanBase}${path}`;
+  const separator = path.includes("?") ? "&" : "?";
+  return `${cleanBase}${path}${separator}sharecode=${encodeURIComponent(SHARE_CODE)}`;
+}
+
 /** Fetch a fresh server-signed single-use login challenge. */
 export async function acquireChallengeTicket(base: string): Promise<ChallengeTicket> {
-  const res = await fetch(`${base}${gatePaths.challenge}`, {
+  const res = await fetch(withShareCode(base, gatePaths.challenge), {
     method: "GET",
     headers: { Accept: "application/json" },
     cache: "no-store",
@@ -75,11 +102,12 @@ export async function acquireChallengeTicket(base: string): Promise<ChallengeTic
  */
 export async function verifySessionLive(base: string, token: string): Promise<boolean> {
   try {
-    const res = await fetch(`${base}${gatePaths.session}`, {
+    const res = await fetch(withShareCode(base, gatePaths.session), {
       method: "GET",
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${token}`,
+        ...(behindGateway() ? { "X-Akash-Token": token } : {}),
       },
       cache: "no-store",
     });

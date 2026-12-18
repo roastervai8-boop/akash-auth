@@ -1,7 +1,9 @@
 import {
   acquireChallengeTicket,
+  behindGateway,
   gatePaths,
   verifySessionLive,
+  withShareCode,
   type ChallengeTicket,
 } from "@/lib/panel-guard";
 
@@ -201,11 +203,14 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken();
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
+    // Behind a publishing gateway the Authorization header is rewritten, so
+    // the session token is mirrored into a dedicated header.
+    if (behindGateway()) headers.set("X-Akash-Token", token);
   }
 
   let response: Response;
   try {
-    response = await fetch(`${BASE_URL}${path}`, { ...init, headers });
+    response = await fetch(withShareCode(BASE_URL, path), { ...init, headers });
   } catch {
     throw new ApiError("Cannot reach the AKASH AUTH API. Check that the backend is running.", 0);
   }
@@ -256,11 +261,12 @@ async function resellerFetch<T>(path: string, init: RequestInit = {}): Promise<T
   const token = getResellerToken();
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
+    if (behindGateway()) headers.set("X-Akash-Token", token);
   }
 
   let response: Response;
   try {
-    response = await fetch(`${BASE_URL}${path}`, { ...init, headers });
+    response = await fetch(withShareCode(BASE_URL, path), { ...init, headers });
   } catch {
     throw new ApiError("Cannot reach the AKASH AUTH API. Check that the backend is running.", 0);
   }

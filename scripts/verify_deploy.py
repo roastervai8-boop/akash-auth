@@ -18,14 +18,19 @@ Exit code 0 means the live deployment matches the repository.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-API_URL = "https://akash-auth-api-production.up.railway.app"
-SITE_URL = "https://akash-auth.netlify.app"
+# Defaults point at the current production deployment. Override with
+# AKASH_API_URL / AKASH_SITE_URL to verify a new stack before cut-over.
+API_URL = os.environ.get(
+    "AKASH_API_URL", "https://akash-auth-api-production.up.railway.app"
+).rstrip("/")
+SITE_URL = os.environ.get("AKASH_SITE_URL", "https://akash-auth.netlify.app").rstrip("/")
 REPO_DIR = Path(__file__).resolve().parents[1]
 SITE_VERSION_FILE = REPO_DIR / "frontend" / "src" / "lib" / "site-version.ts"
 

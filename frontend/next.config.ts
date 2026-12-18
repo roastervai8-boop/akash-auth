@@ -11,8 +11,34 @@ import type { NextConfig } from "next";
  * No 'unsafe-eval' in script-src: production Next.js does not need it, and
  * leaving it in would let any injected script run eval().
  */
-const securityHeaders = [
-  { key: "X-Frame-Options", value: "DENY" },
+/**
+ * The API origin the browser is allowed to talk to.
+ *
+ * Derived from NEXT_PUBLIC_API_URL so a deployment that points at another
+ * host (or a publishing gateway) is not silently blocked by the CSP.
+ */
+const apiOrigin = (() => {
+  const raw = process.env.NEXT_PUBLIC_API_URL;
+  if (!raw) return "";
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return "";
+  }
+})();
+
+const connectSrc = [
+  "'self'",
+  "https://*.up.railway.app",
+  "https://*.railway.app",
+  "http://localhost:8000",
+  "http://localhost:8010",
+  apiOrigin,
+]
+  .filter(Boolean)
+  .join(" ");
+
+const securityHeaders = [  { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
@@ -38,7 +64,7 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "img-src 'self' data: blob:",
       "font-src 'self' data: https://fonts.gstatic.com",
-      "connect-src 'self' https://*.up.railway.app https://*.railway.app http://localhost:8000 http://localhost:8010",
+      `connect-src ${connectSrc}`,
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -48,9 +74,25 @@ const securityHeaders = [
   },
 ];
 
+const OUTPUT_MODE = process.env.NEXT_OUTPUT_MODE ?? "standalone";
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  output: "standalone",
+  // "standalone" is what the Docker image and the Railway service run.
+  // "server" is the plain Next build Netlify's plugin expects.
+  // "export" produces the static bundle Netlify can serve as plain files
+  // (the panel is client-side only, so a static export needs no server).
+  output:
+    OUTPUT_MODE === "export" ? "export" : OUTPUT_MODE === "server" ? undefined : "standalone",
+  // Optional build-directory override, so a build can run next to another
+  // build without one wiping the other.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
+  experimental: {
+    // The build normally runs inside a jest-worker child process. In locked
+    // down environments that IPC handshake can stall, so the build can be
+    // forced to run in-process with NEXT_NO_BUILD_WORKER=1.
+    webpackBuildWorker: process.env.NEXT_NO_BUILD_WORKER === "1" ? false : undefined,
+  },
   // Do not advertise the framework: removes the X-Powered-By header.
   poweredByHeader: false,
   // Never ship browser source maps: they would hand the original TypeScript
