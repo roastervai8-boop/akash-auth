@@ -18,10 +18,10 @@ async function waitFor(fn, tries = 40) {
 }
 
 const shots = [
-  { file: "login2-light.png", path: "/", theme: "light" },
-  { file: "login2-dark.png", path: "/", theme: "dark" },
-  { file: "reseller2-light.png", path: "/reseller.html", theme: "light" },
-  { file: "reseller2-dark.png", path: "/reseller.html", theme: "dark" },
+  { file: "land-light.png", path: "/", theme: "light" },
+  { file: "land-dark.png", path: "/", theme: "dark" },
+  { file: "reseller3-light.png", path: "/reseller.html", theme: "light" },
+  { file: "reseller3-dark.png", path: "/reseller.html", theme: "dark" },
 ];
 
 for (const s of shots) {
@@ -29,7 +29,7 @@ for (const s of shots) {
   const profile = `C:/Users/AKASH/AppData/Local/Temp/ctp-${s.file.replace(/\W/g, "")}`;
   fs.rmSync(profile, { recursive: true, force: true });
   const proc = spawn(CHROME, [
-    "--headless=new", "--disable-gpu", "--hide-scrollbars", "--window-size=1440,1100",
+    "--headless=new", "--disable-gpu", "--hide-scrollbars", "--window-size=1440,3400",
     `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
     "--no-first-run", "--no-default-browser-check", "about:blank",
   ], { stdio: "ignore" });

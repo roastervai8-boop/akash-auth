@@ -176,6 +176,9 @@ html[data-theme="dark"] {
   --c-ring-border: linear-gradient(135deg, rgba(139, 92, 246, 0.7), rgba(34, 211, 238, 0.45) 50%, rgba(99, 102, 241, 0.6));
   --c-scrim: rgba(5, 6, 13, 0.72);
   --c-lift: rgba(139, 92, 246, 0.18);
+  --c-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  --c-noise-opacity: 0.05;
+  --c-hero-glow: radial-gradient(ellipse 60% 50% at 50% 0%, rgba(139, 92, 246, 0.32), transparent 70%);
 }
 
 html[data-theme="light"] {
@@ -337,6 +340,9 @@ html[data-theme="light"] {
   --c-ring-border: linear-gradient(135deg, rgba(124, 58, 237, 0.55), rgba(8, 145, 178, 0.4) 50%, rgba(99, 102, 241, 0.5));
   --c-scrim: rgba(255, 255, 255, 0.78);
   --c-lift: rgba(124, 58, 237, 0.12);
+  --c-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  --c-noise-opacity: 0.035;
+  --c-hero-glow: radial-gradient(ellipse 60% 50% at 50% 0%, rgba(124, 58, 237, 0.12), transparent 70%);
 }
 
 /* Expose the tokens as Tailwind color utilities (bg-, text-, border-, ring-,
@@ -1092,6 +1098,221 @@ pre,
     transform: scaleX(1);
   }
 
+  /* ══════════════════════════════════════════════════════════════
+     LANDING / VIBE SYSTEM (v2.16.0)
+     Big editorial type, a typewriter headline, giant masked outline
+     word, gradient CTAs, a marquee strip and floating glass chips.
+     ══════════════════════════════════════════════════════════════ */
+  .noise {
+    position: relative;
+  }
+
+  .noise::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background-image: var(--c-noise);
+    background-size: 140px 140px;
+    opacity: var(--c-noise-opacity);
+    pointer-events: none;
+    border-radius: inherit;
+  }
+
+  .display {
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    line-height: 0.95;
+  }
+
+  /* Typewriter caret */
+  .caret {
+    display: inline-block;
+    width: 0.085em;
+    height: 0.95em;
+    margin-left: 0.08em;
+    vertical-align: -0.08em;
+    border-radius: 2px;
+    background: currentColor;
+    animation: caretBlink 1.05s step-end infinite;
+  }
+
+  @keyframes caretBlink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
+  }
+
+  /* Giant outlined word behind the hero — clipped by the hero itself */
+  .hero-word {
+    position: absolute;
+    left: 50%;
+    bottom: -0.24em;
+    transform: translateX(-50%);
+    font-size: clamp(5rem, 19vw, 17rem);
+    font-weight: 900;
+    letter-spacing: -0.05em;
+    line-height: 0.8;
+    white-space: nowrap;
+    color: transparent;
+    -webkit-text-stroke: 1.5px var(--c-line-strong);
+    pointer-events: none;
+    user-select: none;
+    z-index: 0;
+    opacity: 0.9;
+  }
+
+  .hero-glow {
+    position: absolute;
+    inset: 0;
+    background: var(--c-hero-glow);
+    pointer-events: none;
+    z-index: 0;
+    animation: heroPulse 7s ease-in-out infinite;
+  }
+
+  @keyframes heroPulse {
+    0%, 100% { opacity: 0.75; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.06); }
+  }
+
+  /* Marquee strip */
+  .marquee {
+    overflow: hidden;
+    mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  }
+
+  .marquee-track {
+    display: flex;
+    width: max-content;
+    animation: marqueeMove 38s linear infinite;
+  }
+
+  .marquee:hover .marquee-track {
+    animation-play-state: paused;
+  }
+
+  @keyframes marqueeMove {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+
+  /* Floating decorative chips */
+  .chip-float {
+    animation: floatY 6.5s ease-in-out infinite;
+  }
+
+  .chip-float-slow {
+    animation: floatY 9s ease-in-out infinite;
+  }
+
+  /* Oversized glass call-to-action */
+  .cta-hero {
+    position: relative;
+    overflow: hidden;
+    background: var(--c-btn-primary-bg);
+    background-size: 220% 220%;
+    animation: gradientShift 5s ease infinite;
+    color: #ffffff;
+    border: 1px solid var(--c-btn-primary-border);
+    box-shadow: 0 14px 40px -6px rgba(99, 102, 241, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+  }
+
+  .cta-hero:hover {
+    transform: translateY(-3px) scale(1.015);
+    box-shadow: 0 22px 60px -8px rgba(99, 102, 241, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  }
+
+  .cta-hero:active {
+    transform: translateY(0) scale(0.99);
+  }
+
+  .cta-hero::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -60%;
+    width: 40%;
+    background: linear-gradient(105deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+    transform: skewX(-20deg);
+    transition: left 480ms ease;
+    pointer-events: none;
+  }
+
+  .cta-hero:hover::after {
+    left: 130%;
+  }
+
+  /* Feature card icon ring */
+  .feature-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 2.75rem;
+    width: 2.75rem;
+    border-radius: 0.9rem;
+    border: 1px solid var(--c-line-strong);
+    background: var(--c-wash-2);
+  }
+
+  .feature-card {
+    position: relative;
+    overflow: hidden;
+    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 260ms ease, box-shadow 260ms ease;
+  }
+
+  .feature-card:hover {
+    transform: translateY(-5px);
+    border-color: var(--c-glass-border-hover);
+    box-shadow: 0 24px 56px -20px var(--c-lift), 0 0 0 1px var(--c-lift);
+  }
+
+  /* Glowing section eyebrow */
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--c-ink-4);
+  }
+
+  .eyebrow::before {
+    content: "";
+    height: 1px;
+    width: 1.75rem;
+    background: var(--c-hairline);
+  }
+
+  /* Animated underline for inline links */
+  .link-grow {
+    position: relative;
+    color: var(--c-brand-fg);
+    font-weight: 600;
+  }
+
+  .link-grow::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -2px;
+    height: 1px;
+    background: currentColor;
+    transform: scaleX(0.35);
+    transform-origin: left;
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .link-grow:hover::after {
+    transform: scaleX(1);
+  }
+
   /* Safety net: if animations never run (battery saver, headless, an old
      browser that drops them), `both` fill-mode would freeze these elements
      at opacity 0 and hide real content. Make them visible instead. */
@@ -1116,6 +1337,18 @@ pre,
       opacity: 1;
       transform: none;
       transition: none;
+    }
+
+    .marquee-track,
+    .chip-float,
+    .chip-float-slow,
+    .hero-glow,
+    .caret {
+      animation: none;
+    }
+
+    .marquee-track {
+      transform: none;
     }
   }
 }

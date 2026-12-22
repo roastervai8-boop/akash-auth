@@ -33,6 +33,8 @@ import {
 import { installAntiInspectGuard, verifySessionLive } from "@/lib/panel-guard";
 import { SITE_VERSION_LABEL } from "@/lib/site-version";
 import { useToast } from "@/components/Toast";
+import { Landing } from "@/components/Landing";
+import { cn } from "@/lib/utils";
 // Type-only: erased at build time, so the panel bundle still loads only
 // after the server vouches for the session.
 import type { DashboardProps } from "@/components/Dashboard";
@@ -211,164 +213,136 @@ export function LoginGate() {
   }
 
   return (
-    <div className="relative mx-auto flex min-h-[calc(100vh-11rem)] max-w-6xl items-center justify-center overflow-hidden px-4 py-12 sm:px-6 lg:px-8">
-      {/* decorative orbs + light beams */}
-      <div className="orb left-[4%] top-[12%] h-56 w-56 bg-brand-2/40" aria-hidden="true" />
-      <div
-        className="orb bottom-[10%] right-[6%] h-64 w-64 bg-blue-2/30"
-        style={{ animationDelay: "3s" }}
-        aria-hidden="true"
-      />
-      <div className="beam left-[18%] top-0 hidden h-full lg:block" style={{ animationDelay: "0.4s" }} aria-hidden="true" />
-      <div className="beam right-[22%] top-0 hidden h-full lg:block" style={{ animationDelay: "1.8s" }} aria-hidden="true" />
+    <div>
+      <Landing />
 
-      <div className="grid w-full items-center gap-10 lg:grid-cols-2">
-        <div className="hidden space-y-7 lg:block">
-          <div className="badge-pulse animate-fade-in-up inline-flex items-center gap-2 rounded-full border border-brand-2/35 bg-brand-2/10 py-1 pl-7 pr-3.5 text-xs font-medium text-brand-fg">
-            <ShieldCheck className="h-3.5 w-3.5" /> VPS-Grade License Console
-          </div>
-          <h1
-            className="animate-fade-in-up text-4xl font-bold leading-[1.1] tracking-tight text-ink-strong xl:text-5xl"
-            style={{ animationDelay: "90ms" }}
-          >
-            Licenses that stay
-            <br />
-            <span className="text-gradient">locked to your server.</span>
-          </h1>
-          <p
-            className="max-w-md animate-fade-in-up text-sm leading-relaxed text-ink-3"
-            style={{ animationDelay: "180ms" }}
-          >
-            One console for every build — instant version kill-switches, signed
-            sessions, and unlimited or HWID-bound keys.
-          </p>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div
-              className="glass-subtle stat-card animate-fade-in-up rounded-xl p-4"
-              style={{ "--stat-glow": "rgba(139, 92, 246, 0.3)", animationDelay: "260ms" } as React.CSSProperties}
-            >
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-brand-2/25 bg-brand-2/15">
-                <Lock className="h-4 w-4 text-brand-fg" />
-              </div>
-              <div className="mt-2.5 text-xs font-semibold text-ink-strong">Version Lock</div>
-              <div className="mt-0.5 text-[11px] text-ink-3">Kill old builds instantly</div>
-            </div>
-            <div
-              className="glass-subtle stat-card animate-fade-in-up rounded-xl p-4"
-              style={{ "--stat-glow": "rgba(52, 211, 153, 0.28)", animationDelay: "330ms" } as React.CSSProperties}
-            >
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-2/25 bg-emerald-2/15">
-                <Activity className="h-4 w-4 text-emerald-fg" />
-              </div>
-              <div className="mt-2.5 text-xs font-semibold text-ink-strong">Live Scan</div>
-              <div className="mt-0.5 text-[11px] text-ink-3">Heartbeat guard</div>
-            </div>
-            <div
-              className="glass-subtle stat-card animate-fade-in-up rounded-xl p-4"
-              style={{ "--stat-glow": "rgba(34, 211, 238, 0.28)", animationDelay: "400ms" } as React.CSSProperties}
-            >
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-2/25 bg-cyan-2/15">
-                <InfinityIcon className="h-4 w-4 text-cyan-fg" />
-              </div>
-              <div className="mt-2.5 text-xs font-semibold text-ink-strong">Unlimited Keys</div>
-              <div className="mt-0.5 text-[11px] text-ink-3">Multi-PC or HWID</div>
+      {/* ═══════════ SIGN IN ═══════════ */}
+      <section className="relative overflow-hidden border-t border-line">
+        <div className="orb left-[6%] top-[10%] h-56 w-56 bg-brand-2/35" aria-hidden="true" />
+        <div
+          className="orb bottom-[6%] right-[4%] h-64 w-64 bg-blue-2/25"
+          style={{ animationDelay: "2.4s" }}
+          aria-hidden="true"
+        />
+        <div className="relative z-10 mx-auto grid max-w-6xl items-center gap-12 px-4 py-20 sm:px-6 lg:grid-cols-[1fr_auto] lg:px-8">
+          <div className="reveal max-w-lg">
+            <div className="eyebrow">Console access</div>
+            <h2 className="display mt-3 text-3xl text-ink-strong sm:text-4xl">
+              Sign in and take <span className="text-gradient">control.</span>
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-ink-3">
+              Admin or reseller — both open the same console. Nothing is stored in the browser
+              until the server vouches for the session.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-[11px] text-ink-4">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-fg" /> Signed session
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5 text-brand-fg" /> 2FA ready
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <KeyRound className="h-3.5 w-3.5 text-cyan-fg" /> Reseller keys
+              </span>
             </div>
           </div>
-        </div>
 
-        <div className="glass ring-glow spotlight animate-fade-in-up relative mx-auto w-full max-w-md overflow-hidden rounded-2xl p-8">
-          <div className="orb -right-16 -top-16 h-44 w-44 bg-brand-2/30" aria-hidden="true" />
-
-          <div className="relative mb-6 grid grid-cols-2 gap-1.5 rounded-xl border border-line-strong bg-wash p-1">
-            <span className="flex items-center justify-center gap-1.5 rounded-lg bg-brand-strong px-3 py-2 text-xs font-semibold text-white shadow-sm">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Admin
-            </span>
-            <Link
-              href="/reseller"
-              className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-ink-3 transition hover:bg-wash-2 hover:text-ink-strong"
-            >
-              <KeyRound className="h-3.5 w-3.5" />
-              Reseller
-            </Link>
-          </div>
-
-          <div className="relative mb-7 text-center">
-            <div className="logo-tile animate-float relative mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl">
-              <ShieldCheck className="h-7 w-7 text-white" />
-            </div>
-            <h2 className="text-2xl font-bold tracking-tight text-ink-strong">Welcome back</h2>
-            <p className="mt-1.5 text-sm text-ink-3">Sign in to your console.</p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="relative space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-ink-2">Username</label>
-              <div className="relative">
-                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" />
-                <input
-                  type="text"
-                  className="input-field pl-9"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="akash123456789"
-                  autoComplete="username"
-                  required
-                />
-              </div>
-            </div>
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-ink-2">Password</label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" />
-                <input
-                  type="password"
-                  className="input-field pl-9"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                  required
-                />
-              </div>
-            </div>
-
-            {needs2FA && (
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-2">Authenticator Code</label>
-                <div className="relative">
-                  <RefreshCw className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4 animate-spin" />
-                  <input
-                    type="number"
-                    className="input-field pl-9"
-                    value={totpCode}
-                    onChange={(event) => setTotpCode(event.target.value)}
-                    placeholder="123456"
-                    minLength={6}
-                    maxLength={6}
-                    required
-                  />
+          <div className="reveal w-full max-w-md lg:w-[420px]">
+                <div id="signin" className="glass ring-glow spotlight animate-fade-in-up relative mx-auto w-full max-w-md scroll-mt-28 overflow-hidden rounded-2xl p-8">
+                  <div className="orb -right-16 -top-16 h-44 w-44 bg-brand-2/30" aria-hidden="true" />
+            
+                  <div className="relative mb-6 grid grid-cols-2 gap-1.5 rounded-xl border border-line-strong bg-wash p-1">
+                    <span className="flex items-center justify-center gap-1.5 rounded-lg bg-brand-strong px-3 py-2 text-xs font-semibold text-white shadow-sm">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Admin
+                    </span>
+                    <Link
+                      href="/reseller"
+                      className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-ink-3 transition hover:bg-wash-2 hover:text-ink-strong"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      Reseller
+                    </Link>
+                  </div>
+            
+                  <div className="relative mb-7 text-center">
+                    <div className="logo-tile animate-float relative mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl">
+                      <ShieldCheck className="h-7 w-7 text-white" />
+                    </div>
+                    <h2 className="text-2xl font-bold tracking-tight text-ink-strong">Welcome back</h2>
+                    <p className="mt-1.5 text-sm text-ink-3">Sign in to your console.</p>
+                  </div>
+            
+                  <form onSubmit={handleSubmit} className="relative space-y-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-ink-2">Username</label>
+                      <div className="relative">
+                        <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" />
+                        <input
+                          type="text"
+                          className="input-field pl-9"
+                          value={email}
+                          onChange={(event) => setEmail(event.target.value)}
+                          placeholder="akash123456789"
+                          autoComplete="username"
+                          required
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-ink-2">Password</label>
+                      <div className="relative">
+                        <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" />
+                        <input
+                          type="password"
+                          className="input-field pl-9"
+                          value={password}
+                          onChange={(event) => setPassword(event.target.value)}
+                          placeholder="••••••••"
+                          autoComplete="current-password"
+                          required
+                        />
+                      </div>
+                    </div>
+            
+                    {needs2FA && (
+                      <div>
+                        <label className="mb-1.5 block text-xs font-medium text-ink-2">Authenticator Code</label>
+                        <div className="relative">
+                          <RefreshCw className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4 animate-spin" />
+                          <input
+                            type="number"
+                            className="input-field pl-9"
+                            value={totpCode}
+                            onChange={(event) => setTotpCode(event.target.value)}
+                            placeholder="123456"
+                            minLength={6}
+                            maxLength={6}
+                            required
+                          />
+                        </div>
+                      </div>
+                    )}
+            
+                    {error && (
+                      <div className="animate-shake rounded-lg border border-red-2/25 bg-red-2/10 px-3 py-2 text-sm text-red-fg">
+                        {error}
+                      </div>
+                    )}
+            
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="btn-primary flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold"
+                    >
+                      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                      {loading ? "Signing in…" : needs2FA ? "Verify code" : "Sign in"}
+                    </button>
+                  </form>
                 </div>
-              </div>
-            )}
-
-            {error && (
-              <div className="animate-shake rounded-lg border border-red-2/25 bg-red-2/10 px-3 py-2 text-sm text-red-fg">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="btn-primary flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold"
-            >
-              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-              {loading ? "Signing in…" : needs2FA ? "Verify code" : "Sign in"}
-            </button>
-          </form>
+          </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

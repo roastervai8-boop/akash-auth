@@ -21,7 +21,7 @@ for (const theme of ["light","dark"]) {
   await send("Page.navigate",{url:"https://akash-auth.netlify.app/"});
   await new Promise(r=>setTimeout(r,5000));
   const th=await send("Runtime.evaluate",{expression:"document.documentElement.getAttribute('data-theme')",returnByValue:true});
-  const ver=await send("Runtime.evaluate",{expression:"document.body.innerText.includes('v2.15.0')",returnByValue:true});
+  const ver=await send("Runtime.evaluate",{expression:"document.body.innerText.includes('v2.16.0')",returnByValue:true});
   const shot=await send("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
   fs.writeFileSync(`${OUT}/live-${theme}.png`,Buffer.from(shot.result.data,"base64"));
   console.log("live",theme,"theme=",th.result.result.value,"hasV2150=",ver.result.result.value);
