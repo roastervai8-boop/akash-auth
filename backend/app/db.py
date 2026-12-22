@@ -136,7 +136,7 @@ def _ensure_application_columns(sync_conn) -> None:
         sync_conn.execute(
             text(
                 "ALTER TABLE applications ADD COLUMN old_version_allowed "
-                "BOOLEAN NOT NULL DEFAULT 1"
+                "BOOLEAN NOT NULL DEFAULT 0"
             )
         )
 

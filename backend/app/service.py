@@ -65,13 +65,14 @@ def check_app_version(
 def version_grace_allows(app: Application, session: Session) -> bool:
     """True when an already-running session may outlive a version bump.
 
-    With ``old_version_allowed`` (default) a version change only blocks NEW
-    logins/builds. A session that authenticated under an older version keeps
-    working until it ends, so bumping the version never kills EXEs that are
-    already running. Setting ``old_version_allowed=False`` restores the hard
-    kill-switch: the next heartbeat/validate rejects the old build.
+    Default is the hard kill-switch (``old_version_allowed=False``): a version
+    change blocks NEW logins AND the next heartbeat/validate of every running
+    old build returns OUTDATED_VERSION, so the EXE closes before it can reach
+    its login page. Only when an admin explicitly turns on
+    ``old_version_allowed=True`` does an already-running session survive a
+    version bump.
     """
-    return bool(getattr(app, "old_version_allowed", True)) and bool(session.app_version)
+    return bool(getattr(app, "old_version_allowed", False)) and bool(session.app_version)
 
 
 async def find_application(db: AsyncSession, identifier: str) -> Application | None:
@@ -171,7 +172,7 @@ async def application_to_out(db: AsyncSession, app: Application) -> ApplicationO
         name=app.name,
         version=app.version,
         enforce_version=app.enforce_version,
-        old_version_allowed=getattr(app, "old_version_allowed", True),
+        old_version_allowed=getattr(app, "old_version_allowed", False),
         update_url=app.update_url,
         heartbeat_interval_sec=app.heartbeat_interval_sec,
         is_active=app.is_active,

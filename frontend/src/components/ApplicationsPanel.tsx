@@ -81,7 +81,7 @@ export function ApplicationsPanel({
   const [editName, setEditName] = useState("");
   const [editVersion, setEditVersion] = useState("1.0.0");
   const [editEnforceVersion, setEditEnforceVersion] = useState(true);
-  const [editOldVersionAllowed, setEditOldVersionAllowed] = useState(true);
+  const [editOldVersionAllowed, setEditOldVersionAllowed] = useState(false);
   const [editIsActive, setEditIsActive] = useState(true);
   const [editUpdateUrl, setEditUpdateUrl] = useState("");
   const [editHeartbeat, setEditHeartbeat] = useState(30);
@@ -169,7 +169,7 @@ export function ApplicationsPanel({
       setEditName(selected.name);
       setEditVersion(selected.version);
       setEditEnforceVersion(selected.enforce_version);
-      setEditOldVersionAllowed(selected.old_version_allowed ?? true);
+      setEditOldVersionAllowed(selected.old_version_allowed ?? false);
       setEditIsActive(selected.is_active);
       setEditUpdateUrl(selected.update_url ?? "");
       setEditHeartbeat(selected.heartbeat_interval_sec);
@@ -234,7 +234,7 @@ export function ApplicationsPanel({
       success(
         versionChanged
           ? updated.enforce_version && !updated.old_version_allowed
-            ? `Version updated to v${updated.version} — old builds are now blocked (running EXEs will stop)`
+            ? `Version updated to v${updated.version} — old builds are now killed (running EXEs stop, login blocked)`
             : `Version updated to v${updated.version} — new logins need v${updated.version}, running EXEs keep working`
           : "Application settings saved",
       );
@@ -584,10 +584,10 @@ export function ApplicationsPanel({
                         <span
                           className={cn(
                             "text-[10px] font-medium",
-                            (app.old_version_allowed ?? true) ? "text-emerald-fg" : "text-amber-fg",
+                            (app.old_version_allowed ?? false) ? "text-emerald-fg" : "text-amber-fg",
                           )}
                         >
-                          {(app.old_version_allowed ?? true) ? "Old EXEs stay alive" : "Old EXEs kicked"}
+                          {(app.old_version_allowed ?? false) ? "Old EXEs stay alive" : "Old EXEs kicked"}
                         </span>
                       )}
                     </div>
@@ -707,21 +707,20 @@ export function ApplicationsPanel({
                       <strong className="text-ink-strong">Version Switch:</strong> When you change the
                       version below (for example <code className="text-brand-fg">1.0.0</code> →{" "}
                       <code className="text-brand-fg">1.0.1</code>) with{" "}
-                      <strong>Enforce Version</strong> enabled, <strong>new logins</strong> from older{" "}
-                      <code>.exe</code> builds get <code>OUTDATED_VERSION</code> and must update.{" "}
+                      <strong>Enforce Version</strong> enabled, <strong>every older build is killed
+                      immediately</strong>: new logins get <code>OUTDATED_VERSION</code> and running{" "}
+                      <code>.exe</code> builds fail their next heartbeat scan (every{" "}
+                      {editHeartbeat}s), so the app closes and never reaches the login page.{" "}
                       {editOldVersionAllowed ? (
                         <>
-                          <strong>Running EXEs stay online</strong> — their login session keeps its
-                          heartbeat scan (every {editHeartbeat}s) until they close, so a version bump
-                          never kills an app that is already open.
+                          <strong className="text-emerald-fg">Grace mode is ON</strong> — new logins
+                          still need v{editVersion || "the new version"}, but EXEs already running keep
+                          their session until they close.
                         </>
                       ) : (
                         <>
-                          <strong className="text-amber-fg">
-                            Running EXEs are NOT protected:
-                          </strong>{" "}
-                          old builds terminate on their next main-page heartbeat scan (every{" "}
-                          {editHeartbeat}s).
+                          <strong>Running EXEs are terminated</strong> on their next heartbeat scan —
+                          hard kill-switch (default).
                         </>
                       )}
                     </div>
@@ -787,7 +786,7 @@ export function ApplicationsPanel({
                       />
                     </label>
                     <label className="flex cursor-pointer items-center justify-between rounded-xl border border-line-strong bg-well-2 px-3.5 py-2.5 text-xs text-ink-2">
-                      <span>Keep running EXEs alive</span>
+                      <span>Grace mode (keep running EXEs alive)</span>
                       <input
                         type="checkbox"
                         checked={editOldVersionAllowed}
@@ -806,10 +805,10 @@ export function ApplicationsPanel({
                     </label>
                   </div>
                   <p className="text-[11px] leading-relaxed text-ink-3 md:col-span-2">
-                    <strong className="text-ink-2">Keep running EXEs alive</strong> (ON): a version
-                    bump only blocks new logins — sessions already running keep working until the
-                    user closes the app. Turn it OFF to force-kick every old build on its next
-                    heartbeat (classic kill-switch).
+                    <strong className="text-ink-2">Grace mode</strong> (OFF by default): leave it OFF
+                    and a version bump kills every old build — running EXEs stop on their next
+                    heartbeat and cannot log in again. Turn it ON only if you want running EXEs to
+                    keep working until they close.
                   </p>
                 </div>
 

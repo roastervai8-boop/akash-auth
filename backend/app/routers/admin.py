@@ -169,7 +169,7 @@ async def list_applications(
             name=app.name,
             version=app.version,
             enforce_version=app.enforce_version,
-            old_version_allowed=getattr(app, "old_version_allowed", True),
+            old_version_allowed=getattr(app, "old_version_allowed", False),
             update_url=app.update_url,
             heartbeat_interval_sec=app.heartbeat_interval_sec,
             is_active=app.is_active,

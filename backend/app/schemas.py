@@ -86,7 +86,7 @@ class ApplicationCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     version: str = Field(default="1.0.0", min_length=1, max_length=64)
     enforce_version: bool = True
-    old_version_allowed: bool = True
+    old_version_allowed: bool = False
     update_url: str | None = Field(default=None, max_length=500)
     heartbeat_interval_sec: int = Field(default=30, ge=5, le=3600)
     # Optional first license key, typed by the admin in the chip input.
@@ -129,7 +129,7 @@ class ApplicationOut(ORMModel):
     name: str
     version: str = "1.0.0"
     enforce_version: bool = True
-    old_version_allowed: bool = True
+    old_version_allowed: bool = False
     update_url: str | None = None
     heartbeat_interval_sec: int = 30
     is_active: bool
