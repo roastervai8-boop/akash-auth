@@ -724,3 +724,203 @@ async def test_unlimited_key_allows_multiple_devices_simultaneously(client: Asyn
         },
     )
     assert rebind.status_code == 200
+
+
+async def test_deleting_a_key_kills_its_session_and_rows(client: AsyncClient) -> None:
+    """A deleted key must never log in again and must not leave live sessions."""
+    from sqlalchemy import func, select
+
+    from app.models import Device, Session
+
+    headers = await admin_headers(client)
+    app_id = await create_app(client, headers, "Delete Kill")
+    key = await create_key(client, headers, app_id, "lifetime")
+    device_id = "pc-delete-1"
+
+    login = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "u@example.com",
+            "device_id": device_id,
+            "platform": "python",
+            "app_version": "1.0.0",
+            "client_nonce": "del-login-1",
+        },
+    )
+    assert login.status_code == 200, login.text
+    token = login.json()["session_token"]
+
+    deleted = await client.delete(f"/api/admin/keys/{key['id']}", headers=headers)
+    assert deleted.status_code == 200
+
+    # No session, device or key row survives the delete.
+    async with get_session_factory()() as db:
+        assert (await db.execute(select(func.count()).select_from(Session))).scalar_one() == 0
+        assert (await db.execute(select(func.count()).select_from(Device))).scalar_one() == 0
+        assert (await db.execute(select(func.count()).select_from(LicenseKey))).scalar_one() == 0
+
+    # Same key string cannot log in again.
+    again = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "u@example.com",
+            "device_id": device_id,
+            "platform": "python",
+            "app_version": "1.0.0",
+            "client_nonce": "del-login-2",
+        },
+    )
+    assert again.status_code == 403
+    assert again.json()["detail"] == "INVALID_KEY"
+
+    # The old session token is dead.
+    stale = await client.post(
+        "/api/sdk/auth/validate",
+        json={"session_token": token, "device_id": device_id},
+    )
+    assert stale.json()["valid"] is False
+    assert stale.json()["reason"] == "SESSION_INVALID"
+
+    heartbeat = await client.post(
+        "/api/sdk/auth/heartbeat",
+        json={
+            "app_id": app_id,
+            "session_token": token,
+            "device_id": device_id,
+            "app_version": "1.0.0",
+            "client_nonce": "del-hb-1",
+        },
+    )
+    assert heartbeat.json()["valid"] is False
+
+
+async def test_banning_a_key_revokes_live_sessions_immediately(client: AsyncClient) -> None:
+    """Banned / inactive keys stop logins AND kill already-running EXEs."""
+    from sqlalchemy import func, select
+
+    from app.models import Session, SessionStatus
+
+    headers = await admin_headers(client)
+    app_id = await create_app(client, headers, "Ban Kill")
+    key = await create_key(client, headers, app_id, "lifetime")
+    device_id = "pc-ban-1"
+
+    login = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "u@example.com",
+            "device_id": device_id,
+            "platform": "python",
+            "app_version": "1.0.0",
+            "client_nonce": "ban-login-1",
+        },
+    )
+    assert login.status_code == 200, login.text
+    token = login.json()["session_token"]
+
+    banned = await client.patch(
+        f"/api/admin/keys/{key['id']}", json={"status": "banned"}, headers=headers
+    )
+    assert banned.status_code == 200
+
+    async with get_session_factory()() as db:
+        active = (
+            await db.execute(
+                select(func.count())
+                .select_from(Session)
+                .where(Session.status == SessionStatus.active)
+            )
+        ).scalar_one()
+        assert active == 0
+
+    # Heartbeat from the running EXE must fail right away.
+    heartbeat = await client.post(
+        "/api/sdk/auth/heartbeat",
+        json={
+            "app_id": app_id,
+            "session_token": token,
+            "device_id": device_id,
+            "app_version": "1.0.0",
+            "client_nonce": "ban-hb-1",
+        },
+    )
+    body = heartbeat.json()
+    assert body["valid"] is False
+    assert body["reason"] in {"SESSION_REVOKED", "KEY_BANNED"}
+
+    # A fresh login with the banned key is refused with KEY_BANNED.
+    again = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "u@example.com",
+            "device_id": device_id,
+            "platform": "python",
+            "app_version": "1.0.0",
+            "client_nonce": "ban-login-2",
+        },
+    )
+    assert again.status_code == 403
+    assert again.json()["detail"] == "KEY_BANNED"
+
+    # Inactive keys are refused too, and stop logins.
+    inactivated_key = await create_key(client, headers, app_id, "lifetime")
+    off = await client.patch(
+        f"/api/admin/keys/{inactivated_key['id']}",
+        json={"status": "inactive"},
+        headers=headers,
+    )
+    assert off.status_code == 200
+    off_login = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": inactivated_key["key_string"],
+            "username": "u@example.com",
+            "device_id": "pc-ban-2",
+            "platform": "python",
+            "app_version": "1.0.0",
+            "client_nonce": "ban-login-3",
+        },
+    )
+    assert off_login.status_code == 403
+    assert off_login.json()["detail"] == "KEY_INACTIVE"
+
+
+async def test_deleting_an_application_removes_everything(client: AsyncClient) -> None:
+    """Deleting an application clears its keys, sessions and devices."""
+    from sqlalchemy import func, select
+
+    from app.models import Device, LicenseKey, Session
+
+    headers = await admin_headers(client)
+    app_id = await create_app(client, headers, "Wipe All")
+    key = await create_key(client, headers, app_id, "lifetime")
+    login = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "u@example.com",
+            "device_id": "pc-wipe-1",
+            "platform": "python",
+            "app_version": "1.0.0",
+            "client_nonce": "wipe-login-1",
+        },
+    )
+    assert login.status_code == 200, login.text
+
+    deleted = await client.delete(f"/api/admin/applications/{app_id}", headers=headers)
+    assert deleted.status_code == 200
+
+    async with get_session_factory()() as db:
+        assert (await db.execute(select(func.count()).select_from(Device))).scalar_one() == 0
+        assert (await db.execute(select(func.count()).select_from(Session))).scalar_one() == 0
+        assert (await db.execute(select(func.count()).select_from(LicenseKey))).scalar_one() == 0

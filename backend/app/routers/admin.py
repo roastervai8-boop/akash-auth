@@ -397,9 +397,22 @@ async def delete_application(
         request=request,
         admin_id=admin.id,
     )
+    # Explicit cascade: on SQLite the FK cascade only fires when
+    # PRAGMA foreign_keys is ON, so delete every dependent row ourselves.
+    sessions_deleted = (
+        await db.execute(delete(Session).where(Session.application_id == app.id))
+    ).rowcount
+    await db.execute(delete(Device).where(Device.application_id == app.id))
+    await db.execute(delete(LicenseKey).where(LicenseKey.application_id == app.id))
+    await db.execute(delete(AppVariable).where(AppVariable.application_id == app.id))
+    await db.execute(
+        delete(ResellerApplication).where(ResellerApplication.application_id == app.id)
+    )
     await db.delete(app)
     await db.commit()
-    return MessageResponse(message="Application deleted")
+    return MessageResponse(
+        message="Application deleted" + (f" ({sessions_deleted} sessions revoked)" if sessions_deleted else "")
+    )
 
 
 @router.get("/applications/{app_id}/variables", response_model=list[AppVariableOut])
@@ -1293,6 +1306,22 @@ async def update_key_status(
         previous = key.status.value
         key.status = KeyStatus(payload.status)
         changes["status"] = {"from": previous, "to": payload.status}
+        # Banning / deactivating a key must cut off every EXE that logged in
+        # with it on its next heartbeat; revoke its sessions right away so the
+        # answer is immediate even on a database without ON DELETE CASCADE.
+        revoked = 0
+        if key.status != KeyStatus.active:
+            result = await db.execute(
+                select(Session).where(
+                    Session.license_key_id == key.id,
+                    Session.status == SessionStatus.active,
+                )
+            )
+            for session in result.scalars().all():
+                session.status = SessionStatus.revoked
+                revoked += 1
+        if revoked:
+            changes["revoked_sessions"] = revoked
     if payload.device_limit is not None:
         previous_limit = key.device_limit
         key.device_limit = payload.device_limit
@@ -1359,6 +1388,21 @@ async def delete_key(
         request=request,
         admin_id=admin.id,
     )
+    # Remove dependents explicitly: SQLite only cascades when PRAGMA
+    # foreign_keys is ON, and older databases may still hold orphan rows.
+    # A deleted key must never leave a session or device behind.
+    revoked_sessions = 0
+    sessions_result = await db.execute(
+        select(Session).where(
+            Session.license_key_id == key.id,
+            Session.status == SessionStatus.active,
+        )
+    )
+    for session in sessions_result.scalars().all():
+        session.status = SessionStatus.revoked
+        revoked_sessions += 1
+    await db.execute(delete(Device).where(Device.license_key_id == key.id))
+    await db.execute(delete(Session).where(Session.license_key_id == key.id))
     await db.delete(key)
     await db.commit()
     return MessageResponse(message="Key deleted")

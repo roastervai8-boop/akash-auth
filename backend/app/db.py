@@ -31,10 +31,26 @@ def init_engine(url: str | None = None) -> AsyncEngine:
     target = url or settings.database_url
     kwargs: dict = {"echo": False}
     if target.startswith("sqlite"):
+        from sqlalchemy.event import listens_for
         from sqlalchemy.pool import StaticPool
 
         kwargs["connect_args"] = {"check_same_thread": False}
         kwargs["poolclass"] = StaticPool
+        _engine = create_async_engine(target, **kwargs)
+
+        # SQLite ships with foreign_keys=OFF unless asked. Without this, deleting
+        # a licence key leaves its sessions and devices as orphans, and a removed
+        # key can keep an already-issued session alive.
+        @listens_for(_engine.sync_engine, "connect")
+        def _enable_sqlite_foreign_keys(dbapi_conn, _record) -> None:  # pragma: no cover
+            cursor = dbapi_conn.cursor()
+            try:
+                cursor.execute("PRAGMA foreign_keys=ON")
+            finally:
+                cursor.close()
+
+        _session_factory = async_sessionmaker(_engine, expire_on_commit=False, autoflush=False)
+        return _engine
     _engine = create_async_engine(target, **kwargs)
     _session_factory = async_sessionmaker(_engine, expire_on_commit=False, autoflush=False)
     return _engine
