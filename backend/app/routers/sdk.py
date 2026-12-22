@@ -966,6 +966,14 @@ INTEGRATION_MANIFEST = {
             },
         },
     ],
+    "version_policy": (
+        "Version bump (admin PATCH version): new logins and license checks must send "
+        "the current version, otherwise OUTDATED_VERSION. With old_version_allowed=true "
+        "(default) an EXE already running keeps its session: heartbeat/validate still "
+        "return valid=true with required_version set to the new version until the app "
+        "closes. With old_version_allowed=false the next heartbeat/validate returns "
+        "valid=false reason=OUTDATED_VERSION and the running EXE is kicked."
+    ),
     "reason_codes": REASON_DESCRIPTIONS,
 }
 

@@ -169,6 +169,7 @@ async def list_applications(
             name=app.name,
             version=app.version,
             enforce_version=app.enforce_version,
+            old_version_allowed=getattr(app, "old_version_allowed", True),
             update_url=app.update_url,
             heartbeat_interval_sec=app.heartbeat_interval_sec,
             is_active=app.is_active,
@@ -203,6 +204,7 @@ async def create_application(
         owner_admin_id=admin.id,
         version=payload.version.strip() or "1.0.0",
         enforce_version=payload.enforce_version,
+        old_version_allowed=payload.old_version_allowed,
         update_url=payload.update_url.strip() if payload.update_url else None,
         heartbeat_interval_sec=payload.heartbeat_interval_sec,
     )
@@ -252,6 +254,7 @@ async def create_application(
             "name": app.name,
             "version": app.version,
             "enforce_version": app.enforce_version,
+            "old_version_allowed": app.old_version_allowed,
             "initial_key_count": len(minted_keys),
         },
         request=request,
@@ -303,6 +306,15 @@ async def update_application(
     if payload.enforce_version is not None and payload.enforce_version != app.enforce_version:
         changes["enforce_version"] = {"from": app.enforce_version, "to": payload.enforce_version}
         app.enforce_version = payload.enforce_version
+    if (
+        payload.old_version_allowed is not None
+        and payload.old_version_allowed != app.old_version_allowed
+    ):
+        changes["old_version_allowed"] = {
+            "from": app.old_version_allowed,
+            "to": payload.old_version_allowed,
+        }
+        app.old_version_allowed = payload.old_version_allowed
     if payload.is_active is not None and payload.is_active != app.is_active:
         changes["is_active"] = {"from": app.is_active, "to": payload.is_active}
         app.is_active = payload.is_active

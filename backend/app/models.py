@@ -69,6 +69,13 @@ class Application(Base):
     )
     version: Mapped[str] = mapped_column(String(64), default="1.0.0", server_default="1.0.0", nullable=False)
     enforce_version: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    # Grace policy: when True (default), bumping ``version`` only blocks NEW
+    # logins from older builds. EXEs already running keep their session and
+    # heartbeat alive. Set False to restore the hard kill-switch (running old
+    # EXEs are terminated on the next heartbeat scan).
+    old_version_allowed: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
     update_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     heartbeat_interval_sec: Mapped[int] = mapped_column(Integer, default=30, server_default="30", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

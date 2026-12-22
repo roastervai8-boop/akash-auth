@@ -71,6 +71,7 @@ async def create_all() -> None:
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_ensure_reseller_columns)
+        await conn.run_sync(_ensure_application_columns)
     # Backfill grants for resellers created before the multi-app system.
     from sqlalchemy import select
     from app.models import Reseller, ResellerApplication
@@ -119,6 +120,23 @@ def _ensure_reseller_columns(sync_conn) -> None:
             text(
                 "CREATE UNIQUE INDEX IF NOT EXISTS ix_resellers_key_lookup_hash "
                 "ON resellers (key_lookup_hash)"
+            )
+        )
+
+
+def _ensure_application_columns(sync_conn) -> None:
+    """Add newer application columns to existing SQLite/dev tables if missing."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(sync_conn)
+    if "applications" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("applications")}
+    if "old_version_allowed" not in existing:
+        sync_conn.execute(
+            text(
+                "ALTER TABLE applications ADD COLUMN old_version_allowed "
+                "BOOLEAN NOT NULL DEFAULT 1"
             )
         )
 

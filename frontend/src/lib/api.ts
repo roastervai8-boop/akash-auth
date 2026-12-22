@@ -29,6 +29,8 @@ export interface Application {
   name: string;
   version: string;
   enforce_version: boolean;
+  /** Grace policy: bumping the version only blocks new logins; EXEs already running keep working. */
+  old_version_allowed: boolean;
   update_url: string | null;
   heartbeat_interval_sec: number;
   is_active: boolean;
@@ -43,6 +45,7 @@ export interface CreateApplicationInput {
   name: string;
   version?: string;
   enforce_version?: boolean;
+  old_version_allowed?: boolean;
   update_url?: string | null;
   heartbeat_interval_sec?: number;
   /** Optional admin-chosen first key (8 hex chars). */
@@ -57,6 +60,7 @@ export interface UpdateApplicationInput {
   name?: string;
   version?: string;
   enforce_version?: boolean;
+  old_version_allowed?: boolean;
   is_active?: boolean;
   update_url?: string | null;
   heartbeat_interval_sec?: number;

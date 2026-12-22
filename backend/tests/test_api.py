@@ -303,7 +303,9 @@ async def test_version_enforcement_heartbeat_variables_and_session_revoke(
         hb_body["signature"],
     )
 
-    # Admin bumps app version -> old exe immediately stops working on next heartbeat!
+    # Admin bumps app version -> NEW logins from the old build are blocked,
+    # but the EXE that is already running keeps its heartbeat alive (grace
+    # policy: version bump only blocks new logins).
     patch_res = await client.patch(
         f"/api/admin/applications/{app_id}",
         json={"version": "1.0.1", "update_url": "https://example.com/update.exe"},
@@ -322,11 +324,54 @@ async def test_version_enforcement_heartbeat_variables_and_session_revoke(
             "client_nonce": "nonce-hb-2",
         },
     )
-    assert hb_after.json()["valid"] is False
-    assert hb_after.json()["reason"] == "OUTDATED_VERSION"
-    assert hb_after.json()["required_version"] == "1.0.1"
-    assert hb_after.json()["variables"] == {}
-    assert hb_after.json()["signature"] is None
+    hb_after_body = hb_after.json()
+    assert hb_after_body["valid"] is True
+    assert hb_after_body["reason"] == "OK"
+    # The signed heartbeat now carries the current required version.
+    assert hb_after_body["required_version"] == "1.0.1"
+    assert hb_after_body["variables"] == {"MAIN_SECRET": "server-only-payload"}
+    assert verify_auth_signature(
+        signing_pub,
+        build_auth_signature_message(
+            app_id=app_id,
+            app_version="1.0.1",
+            session_token=login_body["session_token"],
+            device_id="dev-win-1",
+            nonce="nonce-hb-2",
+            server_time=hb_after_body["server_time"],
+            status="OK",
+        ),
+        hb_after_body["signature"],
+    )
+
+    # A fresh login from the old build is rejected and told to update.
+    old_login = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "user",
+            "device_id": "dev-win-1",
+            "app_version": "1.0.0",
+            "client_nonce": "nonce-login-old",
+        },
+    )
+    assert old_login.status_code == 403
+    assert old_login.json()["detail"] == "OUTDATED_VERSION"
+
+    # Same block applies to the license verify endpoint.
+    verify_old = await client.post(
+        "/api/sdk/licenses/verify",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "device_id": "dev-win-1",
+            "app_version": "1.0.0",
+        },
+    )
+    assert verify_old.json()["valid"] is False
+    assert verify_old.json()["reason"] == "OUTDATED_VERSION"
+    assert verify_old.json()["required_version"] == "1.0.1"
 
     # Reset HWID allows binding a new device and revokes active sessions
     reset_res = await client.post(f"/api/admin/keys/{key['id']}/reset-hwid", headers=headers)
@@ -345,6 +390,157 @@ async def test_version_enforcement_heartbeat_variables_and_session_revoke(
         },
     )
     assert new_login.status_code == 200
+
+
+async def test_version_bump_grace_keeps_running_exes_alive(client: AsyncClient) -> None:
+    """Version change must not kill EXEs that are already running."""
+    headers = await admin_headers(client)
+    app_id = await create_app(client, headers, "Grace App")
+    key = await client.post(
+        "/api/admin/keys",
+        json={
+            "application_id": app_id,
+            "label": "shared",
+            "duration": "lifetime",
+            "device_limit": 0,
+        },
+        headers=headers,
+    )
+    assert key.status_code == 201, key.text
+    key = key.json()
+
+    # Two EXEs log in on v1.0.0
+    tokens: dict[str, str] = {}
+    for idx in (1, 2):
+        res = await client.post(
+            "/api/sdk/auth/login",
+            json={
+                "app_id": app_id,
+                "key_string": key["key_string"],
+                "username": f"user-{idx}",
+                "device_id": f"dev-{idx}",
+                "app_version": "1.0.0",
+                "client_nonce": f"grace-login-{idx}",
+            },
+        )
+        assert res.status_code == 200, res.text
+        tokens[f"dev-{idx}"] = res.json()["session_token"]
+
+    # Admin bumps the version
+    bump = await client.patch(
+        f"/api/admin/applications/{app_id}",
+        json={"version": "2.0.0"},
+        headers=headers,
+    )
+    assert bump.status_code == 200
+    assert bump.json()["version"] == "2.0.0"
+    assert bump.json()["old_version_allowed"] is True
+
+    # Running EXEs keep passing heartbeat + validate with their old version.
+    for idx, (device_id, token) in enumerate(tokens.items(), start=1):
+        hb = await client.post(
+            "/api/sdk/auth/heartbeat",
+            json={
+                "app_id": app_id,
+                "session_token": token,
+                "device_id": device_id,
+                "app_version": "1.0.0",
+                "client_nonce": f"grace-hb-{idx}",
+            },
+        )
+        body = hb.json()
+        assert body["valid"] is True, body
+        assert body["reason"] == "OK"
+        assert body["required_version"] == "2.0.0"
+
+        val = await client.post(
+            "/api/sdk/auth/validate",
+            json={
+                "session_token": token,
+                "device_id": device_id,
+                "app_version": "1.0.0",
+                "client_nonce": f"grace-val-{idx}",
+            },
+        )
+        vbody = val.json()
+        assert vbody["valid"] is True, vbody
+        assert vbody["app_version"] == "2.0.0"
+
+    # New logins from the old build are blocked.
+    old_login = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "new-user",
+            "device_id": "dev-3",
+            "app_version": "1.0.0",
+            "client_nonce": "grace-login-old",
+        },
+    )
+    assert old_login.status_code == 403
+    assert old_login.json()["detail"] == "OUTDATED_VERSION"
+
+    # New logins on the new build succeed.
+    new_login = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "new-user",
+            "device_id": "dev-3",
+            "app_version": "2.0.0",
+            "client_nonce": "grace-login-new",
+        },
+    )
+    assert new_login.status_code == 200, new_login.text
+
+
+async def test_hard_kill_switch_terminates_running_exes(client: AsyncClient) -> None:
+    """old_version_allowed=False restores the instant kill-switch."""
+    headers = await admin_headers(client)
+    app_id = await create_app(client, headers, "Kill App")
+    key = await create_key(client, headers, app_id, "lifetime")
+
+    login = await client.post(
+        "/api/sdk/auth/login",
+        json={
+            "app_id": app_id,
+            "key_string": key["key_string"],
+            "username": "user",
+            "device_id": "dev-kill",
+            "app_version": "1.0.0",
+            "client_nonce": "kill-login-1",
+        },
+    )
+    assert login.status_code == 200, login.text
+    token = login.json()["session_token"]
+
+    # Bump + disable the grace policy in one save.
+    patch = await client.patch(
+        f"/api/admin/applications/{app_id}",
+        json={"version": "1.0.1", "old_version_allowed": False},
+        headers=headers,
+    )
+    assert patch.status_code == 200
+    assert patch.json()["old_version_allowed"] is False
+
+    hb = await client.post(
+        "/api/sdk/auth/heartbeat",
+        json={
+            "app_id": app_id,
+            "session_token": token,
+            "device_id": "dev-kill",
+            "app_version": "1.0.0",
+            "client_nonce": "kill-hb-1",
+        },
+    )
+    body = hb.json()
+    assert body["valid"] is False
+    assert body["reason"] == "OUTDATED_VERSION"
+    assert body["required_version"] == "1.0.1"
+    assert body["variables"] == {}
+    assert body["signature"] is None
 
 
 async def test_unlimited_key_allows_multiple_devices_simultaneously(client: AsyncClient) -> None:

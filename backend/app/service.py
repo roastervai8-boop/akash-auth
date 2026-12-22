@@ -62,6 +62,18 @@ def check_app_version(
     return None
 
 
+def version_grace_allows(app: Application, session: Session) -> bool:
+    """True when an already-running session may outlive a version bump.
+
+    With ``old_version_allowed`` (default) a version change only blocks NEW
+    logins/builds. A session that authenticated under an older version keeps
+    working until it ends, so bumping the version never kills EXEs that are
+    already running. Setting ``old_version_allowed=False`` restores the hard
+    kill-switch: the next heartbeat/validate rejects the old build.
+    """
+    return bool(getattr(app, "old_version_allowed", True)) and bool(session.app_version)
+
+
 async def find_application(db: AsyncSession, identifier: str) -> Application | None:
     result = await db.execute(select(Application).where(Application.app_id == identifier))
     app = result.scalar_one_or_none()
@@ -159,6 +171,7 @@ async def application_to_out(db: AsyncSession, app: Application) -> ApplicationO
         name=app.name,
         version=app.version,
         enforce_version=app.enforce_version,
+        old_version_allowed=getattr(app, "old_version_allowed", True),
         update_url=app.update_url,
         heartbeat_interval_sec=app.heartbeat_interval_sec,
         is_active=app.is_active,
@@ -351,11 +364,17 @@ async def validate_session(
         return SessionValidation(session, app, None, "DEVICE_MISMATCH")
 
     # Check both the incoming app_version and the version the session logged in with.
+    # Grace policy: when the app allows old versions, a session that started
+    # before a version bump keeps running (no version check on its heartbeat or
+    # validate). New logins still go through validate_license, which always
+    # requires the current version.
     version_error = check_app_version(app, app_version, require_if_enforced=require_version)
     if version_error is not None:
-        return SessionValidation(session, app, None, version_error)
+        if not version_grace_allows(app, session):
+            return SessionValidation(session, app, None, version_error)
     if app.enforce_version and session.app_version and session.app_version != app.version:
-        return SessionValidation(session, app, None, "OUTDATED_VERSION")
+        if not version_grace_allows(app, session):
+            return SessionValidation(session, app, None, "OUTDATED_VERSION")
 
     key = await db.get(LicenseKey, session.license_key_id)
     if key is None:
