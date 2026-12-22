@@ -19,7 +19,7 @@ import {
   getResellerToken,
   resellerCreateKeys,
   resellerListKeys,
-  resellerLogin,
+  resellerLoginWithKey,
   resellerLogout,
   resellerSessionCheck,
   type ApiError,
@@ -44,8 +44,8 @@ function ResellerConsole() {
   const { success, error: toastError } = useToast();
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<ResellerSession | null>(null);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
+  const [activeAppId, setActiveAppId] = useState("");
+  const [loginKey, setLoginKey] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -84,6 +84,7 @@ function ResellerConsole() {
           const me = await resellerSessionCheck();
           if (!alive) return;
           setSession(me);
+          setActiveAppId((current) => current || me.applications?.[0]?.app_id || me.application.app_id);
           await loadKeys();
         } catch {
           clearResellerToken();
@@ -104,10 +105,11 @@ function ResellerConsole() {
     setLoading(true);
     try {
       const challenge = await getLoginChallenge();
-      await resellerLogin(username.trim().toLowerCase(), password, challenge);
+      await resellerLoginWithKey(loginKey.trim(), challenge);
       const me = await resellerSessionCheck();
       setSession(me);
-      setPassword("");
+      setActiveAppId(me.applications?.[0]?.app_id || me.application.app_id);
+      setLoginKey("");
       await loadKeys();
       success(`Welcome, ${me.username}`);
     } catch (err) {
@@ -124,8 +126,7 @@ function ResellerConsole() {
     setSession(null);
     setKeys([]);
     setFreshKeys([]);
-    setUsername("");
-    setPassword("");
+    setLoginKey("");
     setError(null);
   };
 
@@ -134,6 +135,7 @@ function ResellerConsole() {
     setMinting(true);
     try {
       const result = await resellerCreateKeys({
+        application_id: activeAppId || null,
         count,
         duration,
         device_limit: deviceLimit,
@@ -177,7 +179,7 @@ function ResellerConsole() {
   if (!ready) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-violet-400" />
+        <Loader2 className="h-6 w-6 animate-spin text-brand" />
       </div>
     );
   }
@@ -186,25 +188,25 @@ function ResellerConsole() {
   if (!session) {
     return (
       <div className="relative mx-auto flex min-h-[calc(100vh-11rem)] max-w-5xl items-center justify-center overflow-hidden px-4 py-12 sm:px-6">
-        <div className="orb left-[6%] top-[14%] h-56 w-56 bg-violet-600/40" aria-hidden="true" />
+        <div className="orb left-[6%] top-[14%] h-56 w-56 bg-brand-2/40" aria-hidden="true" />
         <div
-          className="orb bottom-[12%] right-[8%] h-64 w-64 bg-blue-600/30"
+          className="orb bottom-[12%] right-[8%] h-64 w-64 bg-blue-2/30"
           style={{ animationDelay: "3s" }}
           aria-hidden="true"
         />
 
         <div className="glass animate-fade-in-up relative w-full max-w-md overflow-hidden rounded-2xl p-8">
-          <div className="orb -right-16 -top-16 h-44 w-44 bg-violet-600/30" aria-hidden="true" />
+          <div className="orb -right-16 -top-16 h-44 w-44 bg-brand-2/30" aria-hidden="true" />
 
-          <div className="relative mb-6 grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+          <div className="relative mb-6 grid grid-cols-2 gap-1.5 rounded-xl border border-line-strong bg-wash p-1">
             <Link
               href="/"
-              className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-400 transition hover:bg-white/[0.05] hover:text-white"
+              className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-ink-3 transition hover:bg-wash-3 hover:text-ink-strong"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
               Admin Login
             </Link>
-            <span className="flex items-center justify-center gap-1.5 rounded-lg bg-violet-600/90 px-3 py-2 text-xs font-semibold text-white shadow-sm">
+            <span className="flex items-center justify-center gap-1.5 rounded-lg bg-brand-strong px-3 py-2 text-xs font-semibold text-white shadow-sm">
               <KeyRound className="h-3.5 w-3.5" />
               Reseller Login
             </span>
@@ -214,10 +216,10 @@ function ResellerConsole() {
             <div className="logo-tile relative mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl">
               <KeyRound className="h-7 w-7 text-white" />
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">Reseller Sign In</h1>
-            <p className="mt-1.5 text-sm text-slate-400">
+            <h1 className="text-2xl font-bold tracking-tight text-ink-strong">Reseller Sign In</h1>
+            <p className="mt-1.5 text-sm text-ink-3">
               Sell keys for your assigned application.{" "}
-              <span className="font-mono text-[11px] text-slate-500">
+              <span className="font-mono text-[11px] text-ink-4">
                 {SITE_VERSION_LABEL}
               </span>
             </p>
@@ -225,37 +227,28 @@ function ResellerConsole() {
 
           <form onSubmit={handleLogin} className="relative space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-300">Username</label>
+              <label className="mb-1.5 block text-xs font-medium text-ink-2">
+                Reseller Login Key
+              </label>
               <div className="relative">
-                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" />
                 <input
-                  className="input-field pl-9"
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                  placeholder="seller01"
-                  autoComplete="username"
+                  className="input-field pl-9 font-mono uppercase tracking-wider"
+                  value={loginKey}
+                  onChange={(event) => setLoginKey(event.target.value)}
+                  placeholder="RSL-XXXXXX-XXXXXX-XXXXXX"
+                  autoComplete="off"
+                  spellCheck={false}
                   required
                 />
               </div>
-            </div>
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-300">Password</label>
-              <div className="relative">
-                <ShieldCheck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                <input
-                  type="password"
-                  className="input-field pl-9"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                  required
-                />
-              </div>
+              <p className="mt-1.5 text-[11px] text-ink-4">
+                Single-PC locked: your key binds to this PC on first sign in.
+              </p>
             </div>
 
             {error && (
-              <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+              <div className="rounded-lg border border-red-2/25 bg-red-2/10 px-3 py-2 text-sm text-red-fg">
                 {error}
               </div>
             )}
@@ -270,12 +263,12 @@ function ResellerConsole() {
               ) : (
                 <KeyRound className="h-4 w-4" />
               )}
-              {loading ? "Verifying…" : "Sign in"}
+              {loading ? "Verifying…" : "Sign in with Key"}
             </button>
 
-            <div className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-slate-600">
+            <div className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-ink-5">
               <ShieldCheck className="h-3 w-3" />
-              Signed challenge · scoped to one application · zero client-side secrets
+              Signed challenge · 1-PC locked · scoped to one application
             </div>
           </form>
         </div>
@@ -295,11 +288,11 @@ function ResellerConsole() {
                 <KeyRound className="h-5 w-5 text-white" />
               </div>
               <div>
-                <h1 className="text-lg font-bold text-white">
+                <h1 className="text-lg font-bold text-ink-strong">
                   {session.application.name}
                 </h1>
-                <p className="font-mono text-xs text-slate-400">
-                  {session.username} · v{session.application.version}
+                <p className="font-mono text-xs text-ink-3">
+                  {session.username} · {(session.applications || []).map((a) => a.app_id).join(" · ") || session.application.app_id}
                 </p>
               </div>
             </div>
@@ -313,20 +306,26 @@ function ResellerConsole() {
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-white/5 bg-black/25 px-3 py-2.5 text-center">
+        <div className="mt-4 grid grid-cols-4 gap-2 rounded-xl border border-line-soft bg-well px-3 py-2.5 text-center">
           <div>
-            <div className="text-sm font-semibold text-white">{session.total_keys}</div>
-            <div className="text-[10px] text-slate-500">Keys minted</div>
+            <div className="text-sm font-semibold text-ink-strong">{session.total_keys}</div>
+            <div className="text-[10px] text-ink-4">Keys minted</div>
           </div>
           <div>
-            <div className="text-sm font-semibold text-emerald-300">{session.active_keys}</div>
-            <div className="text-[10px] text-slate-500">Active</div>
+            <div className="text-sm font-semibold text-emerald-fg">{session.active_keys}</div>
+            <div className="text-[10px] text-ink-4">Active</div>
           </div>
           <div>
-            <div className="text-sm font-semibold text-violet-200">
+            <div className="text-sm font-semibold text-brand-fg">
               {session.unlimited_keys}
             </div>
-            <div className="text-[10px] text-slate-500">Unlimited</div>
+            <div className="text-[10px] text-ink-4">Unlimited</div>
+          </div>
+          <div>
+            <div className="text-sm font-semibold text-cyan-fg">
+              {session.max_keys !== null ? `${session.remaining_keys ?? 0}/${session.max_keys}` : "∞"}
+            </div>
+            <div className="text-[10px] text-ink-4">Key quota</div>
           </div>
         </div>
       </div>
@@ -334,16 +333,36 @@ function ResellerConsole() {
       {/* Mint form */}
       <form onSubmit={handleMint} className="glass mb-5 rounded-2xl p-6">
         <div className="mb-4 flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-violet-300" />
-          <h2 className="text-sm font-semibold text-white">Generate keys</h2>
-          <span className="text-[11px] text-slate-500">
-            — for {session.application.name} only
+          <Sparkles className="h-4 w-4 text-brand-fg" />
+          <h2 className="text-sm font-semibold text-ink-strong">Generate keys</h2>
+          <span className="text-[11px] text-ink-4">
+            — {session.applications?.length || 1} permitted app
+            {(session.applications?.length || 1) === 1 ? "" : "s"}
           </span>
         </div>
 
+        {(session.applications?.length || 0) > 1 && (
+          <div className="mb-4">
+            <label className="mb-1.5 block text-[11px] font-medium text-ink-3">
+              Application
+            </label>
+            <select
+              className="input-field text-xs"
+              value={activeAppId}
+              onChange={(event) => setActiveAppId(event.target.value)}
+            >
+              {session.applications.map((app) => (
+                <option key={app.app_id} value={app.app_id}>
+                  {app.name} ({app.app_id})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         <div className="grid gap-3 sm:grid-cols-4">
           <div>
-            <label className="mb-1.5 block text-[11px] font-medium text-slate-400">Count</label>
+            <label className="mb-1.5 block text-[11px] font-medium text-ink-3">Count</label>
             <input
               type="number"
               className="input-field text-xs"
@@ -355,7 +374,7 @@ function ResellerConsole() {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-[11px] font-medium text-slate-400">
+            <label className="mb-1.5 block text-[11px] font-medium text-ink-3">
               Duration
             </label>
             <select
@@ -372,7 +391,7 @@ function ResellerConsole() {
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-[11px] font-medium text-slate-400">
+            <label className="mb-1.5 block text-[11px] font-medium text-ink-3">
               Device limit
             </label>
             <input
@@ -387,7 +406,7 @@ function ResellerConsole() {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-[11px] font-medium text-slate-400">
+            <label className="mb-1.5 block text-[11px] font-medium text-ink-3">
               Label prefix
             </label>
             <input
@@ -412,7 +431,7 @@ function ResellerConsole() {
           )}
           {minting ? "Minting…" : `Generate ${count} key${count === 1 ? "" : "s"}`}
         </button>
-        <p className="mt-2 text-[11px] text-slate-500">
+        <p className="mt-2 text-[11px] text-ink-4">
           0 = unlimited devices (multi-PC). Every key is signed server-side; you cannot mint for
           another application.
         </p>
@@ -422,9 +441,9 @@ function ResellerConsole() {
       <div className="glass rounded-2xl p-6">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
-            <Package className="h-4 w-4 text-violet-300" />
-            <h2 className="text-sm font-semibold text-white">Your keys</h2>
-            <span className="text-[11px] text-slate-500">({keys.length})</span>
+            <Package className="h-4 w-4 text-brand-fg" />
+            <h2 className="text-sm font-semibold text-ink-strong">Your keys</h2>
+            <span className="text-[11px] text-ink-4">({keys.length})</span>
           </div>
           <div className="flex gap-2">
             <button
@@ -450,11 +469,11 @@ function ResellerConsole() {
         </div>
 
         {keysLoading && keys.length === 0 ? (
-          <div className="flex items-center gap-2 text-sm text-slate-400">
+          <div className="flex items-center gap-2 text-sm text-ink-3">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading keys...
           </div>
         ) : keys.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-xs text-slate-500">
+          <div className="rounded-xl border border-dashed border-line-strong px-4 py-8 text-center text-xs text-ink-4">
             No keys yet. Generate your first batch above.
           </div>
         ) : (
@@ -467,14 +486,14 @@ function ResellerConsole() {
                   className={cn(
                     "flex flex-col gap-2 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
                     isFresh
-                      ? "border-emerald-500/40 bg-emerald-500/8"
-                      : "border-white/8 bg-black/25",
+                      ? "border-emerald-2/40 bg-emerald-2/[0.08]"
+                      : "border-line bg-well",
                   )}
                 >
                   <div className="flex flex-wrap items-center gap-3">
                     <KeyChips value={key.key_string} />
                     {key.label && (
-                      <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-400">
+                      <span className="rounded-full border border-line-strong bg-wash px-2 py-0.5 text-[10px] text-ink-3">
                         {key.label}
                       </span>
                     )}
@@ -482,13 +501,13 @@ function ResellerConsole() {
                       className={cn(
                         "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase",
                         key.status === "active"
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                          : "border-red-500/30 bg-red-500/10 text-red-300",
+                          ? "border-emerald-2/30 bg-emerald-2/10 text-emerald-fg"
+                          : "border-red-2/30 bg-red-2/10 text-red-fg",
                       )}
                     >
                       {key.status}
                     </span>
-                    <span className="text-[11px] text-slate-500">
+                    <span className="text-[11px] text-ink-4">
                       {key.device_limit === 0 ? "∞ devices" : `${key.device_limit} device`}
                       {key.expires_at ? ` · till ${formatDate(key.expires_at)}` : " · lifetime"}
                     </span>
@@ -496,11 +515,11 @@ function ResellerConsole() {
                   <button
                     type="button"
                     onClick={() => void copy(key.key_string, key.id)}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[11px] text-slate-300 transition hover:border-violet-500/40 hover:text-violet-200"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-wash px-3 py-1.5 text-[11px] text-ink-2 transition hover:border-brand-2/40 hover:text-brand-fg"
                   >
                     {copiedId === key.id ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-emerald-300" /> Copied
+                        <Check className="h-3.5 w-3.5 text-emerald-fg" /> Copied
                       </>
                     ) : (
                       <>

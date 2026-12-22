@@ -35,12 +35,13 @@ export function ResellersPanel({ applicationId }: { applicationId: string }) {
   const [resellers, setResellers] = useState<ResellerRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [username, setUsername] = useState("");
+  const [maxKeysInput, setMaxKeysInput] = useState("");
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  /** The one-time password from create/reset — shown until dismissed. */
-  const [freshPassword, setFreshPassword] = useState<{
+  /** The one-time login key from create/reset — shown until dismissed. */
+  const [freshKey, setFreshKey] = useState<{
     username: string;
-    password: string;
+    loginKey: string;
   } | null>(null);
 
   const load = useCallback(async () => {
@@ -57,28 +58,30 @@ export function ResellersPanel({ applicationId }: { applicationId: string }) {
 
   useEffect(() => {
     setLoading(true);
-    setFreshPassword(null);
+    setFreshKey(null);
     void load();
   }, [load]);
-
-  const panelUrl =
-    typeof window !== "undefined" ? `${window.location.origin}/reseller` : "/reseller";
 
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = username.trim().toLowerCase();
-    if (!name) return;
+    const parsedMax = maxKeysInput.trim() ? Number.parseInt(maxKeysInput.trim(), 10) : null;
     setCreating(true);
     try {
-      const created = await createReseller({ application_id: applicationId, username: name });
-      if (created.password) {
-        setFreshPassword({ username: created.username, password: created.password });
+      const created = await createReseller({
+        application_id: applicationId,
+        ...(name ? { username: name } : {}),
+        ...(parsedMax && parsedMax > 0 ? { max_keys: parsedMax } : {}),
+      });
+      if (created.login_key) {
+        setFreshKey({ username: created.username, loginKey: created.login_key });
       }
       setUsername("");
-      success(`Reseller "${created.username}" created`);
+      setMaxKeysInput("");
+      success(`Reseller key created (${created.username})`);
       await load();
     } catch (err) {
-      toastError((err as ApiError).message || "Could not create reseller");
+      toastError((err as ApiError).message || "Could not create reseller key");
     } finally {
       setCreating(false);
     }
@@ -106,18 +109,17 @@ export function ResellersPanel({ applicationId }: { applicationId: string }) {
       "Could not update reseller",
     );
 
-  const handleResetPassword = (row: ResellerRecord) =>
+  const handleResetKey = (row: ResellerRecord) =>
     run(
       row.id,
       async () => {
-        // Server mints a fresh password when reset_password is set.
-        const updated = await updateReseller(row.id, { reset_password: true });
-        if (updated.password) {
-          setFreshPassword({ username: updated.username, password: updated.password });
+        const updated = await updateReseller(row.id, { reset_key: true });
+        if (updated.login_key) {
+          setFreshKey({ username: updated.username, loginKey: updated.login_key });
         }
-        success(`Password reset for ${row.username}`);
+        success(`Login key reset for ${row.username}`);
       },
-      "Could not reset password",
+      "Could not reset login key",
     );
 
   const handleDelete = (row: ResellerRecord) =>
@@ -138,56 +140,45 @@ export function ResellersPanel({ applicationId }: { applicationId: string }) {
 
   return (
     <div className="mt-5 space-y-5">
-      <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4 text-xs text-slate-300">
+      <div className="rounded-xl border border-brand-2/20 bg-brand-2/5 p-4 text-xs text-ink-2">
         <div className="flex items-start gap-2.5">
-          <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" />
+          <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-brand-fg" />
           <div>
-            <strong className="text-white">Resellers sell keys for this application only.</strong>{" "}
+            <strong className="text-ink-strong">Resellers sell keys for this application only.</strong>{" "}
             Create a username, send the reseller the panel link below, and they sign in with
             their own password. They can mint and read keys for{" "}
-            <strong className="text-violet-200">{applicationId}</strong> — nothing else, and they
+            <strong className="text-brand-fg">{applicationId}</strong> — nothing else, and they
             never see the admin dashboard.
           </div>
         </div>
       </div>
 
-      {freshPassword && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+      {freshKey && (
+        <div className="rounded-xl border border-amber-2/30 bg-amber-2/10 p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-amber-200">
-                Password for {freshPassword.username} — shown once, copy it now.
+              <p className="text-xs font-semibold text-amber-fg">
+                Login Key for {freshKey.username} — shown once, copy it now (locks to 1st PC on login).
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                <code className="rounded-lg border border-amber-500/30 bg-black/40 px-2.5 py-1.5 font-mono text-sm text-amber-100">
-                  {freshPassword.password}
+                <code className="rounded-lg border border-amber-2/30 bg-well-3 px-2.5 py-1.5 font-mono text-sm text-amber-fg-strong">
+                  {freshKey.loginKey}
                 </code>
                 <button
                   type="button"
                   onClick={() =>
-                    void copy(freshPassword.password, "Password copied")
+                    void copy(freshKey.loginKey, "Login key copied")
                   }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-slate-300 transition hover:border-violet-500/40 hover:text-violet-200"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-wash px-2.5 py-1.5 text-[11px] text-ink-2 transition hover:border-brand-2/40 hover:text-brand-fg"
                 >
                   <Copy className="h-3.5 w-3.5" /> Copy
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                <span>Panel link:</span>
-                <code className="font-mono text-violet-200">{panelUrl}</code>
-                <button
-                  type="button"
-                  onClick={() => void copy(panelUrl, "Panel link copied")}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1 text-[11px] text-slate-300 transition hover:border-violet-500/40 hover:text-violet-200"
-                >
-                  <Copy className="h-3 w-3" /> Copy link
                 </button>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => setFreshPassword(null)}
-              className="text-slate-400 hover:text-white"
+              onClick={() => setFreshKey(null)}
+              className="text-ink-3 hover:text-ink-strong"
               aria-label="Dismiss"
             >
               ✕
@@ -198,19 +189,27 @@ export function ResellersPanel({ applicationId }: { applicationId: string }) {
 
       <form onSubmit={handleCreate} className="flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
-          <UserPlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+          <UserPlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" />
           <input
             className="input-field pl-9 text-xs"
-            placeholder="reseller username (e.g. seller01)"
+            placeholder="reseller label (optional, auto-generated if blank)"
             value={username}
             onChange={(event) => setUsername(event.target.value)}
-            minLength={3}
             maxLength={50}
             pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,49}"
             title="3-50 chars: letters, numbers, dot, dash, underscore"
-            required
           />
         </div>
+        <input
+          type="number"
+          min={0}
+          max={100000}
+          className="input-field sm:w-36 text-xs"
+          placeholder="Key limit (∞)"
+          value={maxKeysInput}
+          onChange={(event) => setMaxKeysInput(event.target.value)}
+          aria-label="Maximum keys"
+        />
         <button
           type="submit"
           disabled={creating}
@@ -221,12 +220,12 @@ export function ResellersPanel({ applicationId }: { applicationId: string }) {
           ) : (
             <Plus className="h-3.5 w-3.5" />
           )}
-          Create reseller
+          Create key
         </button>
       </form>
 
       <div className="flex items-center justify-between">
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-ink-3">
           {resellers.length} reseller{resellers.length === 1 ? "" : "s"} on this application.
         </p>
         <button
@@ -239,18 +238,18 @@ export function ResellersPanel({ applicationId }: { applicationId: string }) {
       </div>
 
       {loading ? (
-        <div className="flex items-center gap-2 text-sm text-slate-400">
+        <div className="flex items-center gap-2 text-sm text-ink-3">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading resellers...
         </div>
       ) : resellers.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-xs text-slate-500">
+        <div className="rounded-xl border border-dashed border-line-strong px-4 py-8 text-center text-xs text-ink-4">
           No resellers yet. Create a username above to start selling keys for this application.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-white/8 bg-black/25">
+        <div className="overflow-x-auto rounded-xl border border-line bg-well">
           <table className="w-full min-w-[680px] text-left text-xs">
             <thead>
-              <tr className="border-b border-white/8 text-[10px] uppercase tracking-widest text-slate-400">
+              <tr className="border-b border-line text-[10px] uppercase tracking-widest text-ink-3">
                 <th className="px-4 py-3">Username</th>
                 <th className="px-4 py-3">Keys</th>
                 <th className="px-4 py-3">Status</th>
@@ -261,41 +260,41 @@ export function ResellersPanel({ applicationId }: { applicationId: string }) {
             </thead>
             <tbody>
               {resellers.map((row) => (
-                <tr key={row.id} className="border-b border-white/5 last:border-0">
-                  <td className="px-4 py-3 font-mono text-violet-200">{row.username}</td>
-                  <td className="px-4 py-3 text-slate-300">{row.key_count}</td>
+                <tr key={row.id} className="border-b border-line-soft last:border-0">
+                  <td className="px-4 py-3 font-mono text-brand-fg">{row.username}</td>
+                  <td className="px-4 py-3 text-ink-2">{row.key_count}</td>
                   <td className="px-4 py-3">
                     <span
                       className={cn(
                         "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase",
                         row.is_active
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                          : "border-red-500/30 bg-red-500/10 text-red-300",
+                          ? "border-emerald-2/30 bg-emerald-2/10 text-emerald-fg"
+                          : "border-red-2/30 bg-red-2/10 text-red-fg",
                       )}
                     >
                       {row.is_active ? "active" : "disabled"}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-slate-400">
+                  <td className="px-4 py-3 text-ink-3">
                     {row.last_login_at ? formatDate(row.last_login_at) : "never"}
                   </td>
-                  <td className="px-4 py-3 text-slate-400">{formatDate(row.created_at)}</td>
+                  <td className="px-4 py-3 text-ink-3">{formatDate(row.created_at)}</td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => void handleResetPassword(row)}
+                        onClick={() => void handleResetKey(row)}
                         disabled={busyId === row.id}
-                        className="rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1 text-[11px] text-slate-300 transition hover:border-violet-500/40 hover:text-violet-200 disabled:opacity-50"
-                        title="Reset password"
+                        className="rounded-lg border border-line bg-wash px-2 py-1 text-[11px] text-ink-2 transition hover:border-brand-2/40 hover:text-brand-fg disabled:opacity-50"
+                        title="Reset login key"
                       >
-                        Reset PW
+                        Reset Key
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleToggle(row)}
                         disabled={busyId === row.id}
-                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-white disabled:opacity-50"
+                        className="rounded-lg p-1.5 text-ink-3 transition hover:bg-wash-3 hover:text-ink-strong disabled:opacity-50"
                         title={row.is_active ? "Disable reseller" : "Enable reseller"}
                       >
                         <Power className="h-3.5 w-3.5" />
@@ -304,7 +303,7 @@ export function ResellersPanel({ applicationId }: { applicationId: string }) {
                         type="button"
                         onClick={() => void handleDelete(row)}
                         disabled={busyId === row.id}
-                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+                        className="rounded-lg p-1.5 text-ink-3 transition hover:bg-red-2/10 hover:text-red-fg disabled:opacity-50"
                         title="Delete reseller (keys keep working)"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

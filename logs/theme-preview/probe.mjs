@@ -1,0 +1,30 @@
+import { spawn } from "child_process";
+import fs from "fs";
+import http from "http";
+const CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe";
+function get(url){return new Promise((res,rej)=>{http.get(url,(r)=>{let d="";r.on("data",c=>d+=c);r.on("end",()=>res(d));}).on("error",rej);});}
+async function waitFor(fn,t=40){for(let i=0;i<t;i++){try{return await fn();}catch{await new Promise(r=>setTimeout(r,250));}}throw new Error("timeout");}
+const port=9411; const profile="C:/Users/AKASH/AppData/Local/Temp/probe-ct";
+fs.rmSync(profile,{recursive:true,force:true});
+const proc=spawn(CHROME,["--headless=new","--disable-gpu",`--remote-debugging-port=${port}`,`--user-data-dir=${profile}`,"--no-first-run","about:blank"],{stdio:"ignore"});
+const list=await waitFor(async()=>{const l=JSON.parse(await get(`http://127.0.0.1:${port}/json/list`));const t=l.find(x=>x.type==="page");if(!t)throw 0;return t;});
+const ws=new WebSocket(list.webSocketDebuggerUrl); let id=0; const pending=new Map();
+ws.onmessage=(e)=>{const m=JSON.parse(e.data); if(m.id&&pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id);}};
+await new Promise(r=>ws.onopen=r);
+const send=(method,params={})=>new Promise(res=>{const i=++id;pending.set(i,res);ws.send(JSON.stringify({id:i,method,params}));});
+await send("Page.enable"); await send("Runtime.enable");
+await send("Page.navigate",{url:"http://127.0.0.1:4173/"});
+await new Promise(r=>setTimeout(r,2500));
+await send("Runtime.evaluate",{expression:`localStorage.setItem("akash_theme","light");location.reload();`});
+await new Promise(r=>setTimeout(r,4000));
+const q=async(expr)=>{const r=await send("Runtime.evaluate",{expression:expr,returnByValue:true});return r.result.result.value;};
+console.log("data-theme =", await q("document.documentElement.getAttribute('data-theme')"));
+console.log("localStorage =", await q("localStorage.getItem('akash_theme')"));
+console.log("--c-ink-strong =", await q("getComputedStyle(document.documentElement).getPropertyValue('--c-ink-strong')"));
+console.log("--c-canvas =", await q("getComputedStyle(document.documentElement).getPropertyValue('--c-canvas')"));
+console.log("body bg =", await q("getComputedStyle(document.body).backgroundColor"));
+const h1 = await q(`(()=>{const e=document.querySelector('h1');if(!e)return 'no h1';const s=getComputedStyle(e);return JSON.stringify({text:e.innerText.slice(0,40),color:s.color,fill:s.webkitTextFillColor,bg:s.backgroundImage.slice(0,60),clip:s.webkitBackgroundClip||s.backgroundClip});})()`);
+console.log("hero h1 =", h1);
+const tg = await q(`(()=>{const bs=[...document.querySelectorAll('button[title="Night mode"],button[title="Day mode"]')];return bs.map(b=>b.title+' pressed='+b.getAttribute('aria-pressed')+' cls='+b.className.slice(0,60));})()`);
+console.log("toggle =", JSON.stringify(tg));
+ws.close(); proc.kill();

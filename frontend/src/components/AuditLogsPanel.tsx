@@ -8,15 +8,15 @@ import { useToast } from "@/components/Toast";
 
 function actionTone(action: string): string {
   if (action.includes("delete") || action.includes("revoke")) {
-    return "border-red-500/30 bg-red-500/12 text-red-300";
+    return "border-red-2/30 bg-red-2/12 text-red-fg";
   }
   if (action.includes("create")) {
-    return "border-emerald-500/30 bg-emerald-500/12 text-emerald-300";
+    return "border-emerald-2/30 bg-emerald-2/12 text-emerald-fg";
   }
   if (action.includes("update") || action.includes("reset")) {
-    return "border-amber-500/30 bg-amber-500/12 text-amber-300";
+    return "border-amber-2/30 bg-amber-2/12 text-amber-fg";
   }
-  return "border-violet-500/30 bg-violet-500/12 text-violet-200";
+  return "border-brand-2/30 bg-brand-2/12 text-brand-fg";
 }
 
 export function AuditLogsPanel({
@@ -65,18 +65,18 @@ export function AuditLogsPanel({
     <section className="glass rounded-2xl p-6">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/25">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-2/15 text-emerald-fg ring-1 ring-emerald-2/25">
             <Activity className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-white">Security &amp; Audit Trail</h2>
-            <p className="text-xs text-slate-400">
+            <h2 className="text-base font-semibold text-ink-strong">Security &amp; Audit Trail</h2>
+            <p className="text-xs text-ink-3">
               Latest 100 admin actions, version bumps, key updates, HWID resets, and session revocations.
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-xl border border-white/10 bg-black/30 p-0.5 text-xs">
+          <div className="flex rounded-xl border border-line-strong bg-well-2 p-0.5 text-xs">
             {(
               [
                 { id: "all", label: "All" },
@@ -92,8 +92,8 @@ export function AuditLogsPanel({
                 className={cn(
                   "rounded-lg px-2.5 py-1 transition",
                   filter === item.id
-                    ? "bg-violet-500/20 text-white"
-                    : "text-slate-400 hover:text-slate-200",
+                    ? "bg-brand-2/20 text-ink-strong"
+                    : "text-ink-3 hover:text-ink",
                 )}
               >
                 {item.label}
@@ -111,18 +111,18 @@ export function AuditLogsPanel({
       </div>
 
       {loading ? (
-        <div className="flex items-center gap-2 py-10 text-sm text-slate-400">
+        <div className="flex items-center gap-2 py-10 text-sm text-ink-3">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading audit trail...
         </div>
       ) : visible.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-white/10 px-4 py-10 text-center text-sm text-slate-500">
+        <div className="rounded-xl border border-dashed border-line-strong px-4 py-10 text-center text-sm text-ink-4">
           No audit events recorded for this filter{applicationId ? " and application" : ""}.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-white/8 bg-black/25">
+        <div className="overflow-x-auto rounded-xl border border-line bg-well">
           <table className="w-full min-w-[760px] text-left text-xs">
             <thead>
-              <tr className="border-b border-white/8 bg-white/[0.02] text-[10px] uppercase tracking-widest text-slate-400">
+              <tr className="border-b border-line bg-wash text-[10px] uppercase tracking-widest text-ink-3">
                 <th className="px-4 py-3">Event</th>
                 <th className="px-4 py-3">Target</th>
                 <th className="px-4 py-3">Details</th>
@@ -132,7 +132,7 @@ export function AuditLogsPanel({
             </thead>
             <tbody>
               {visible.map((row) => (
-                <tr key={row.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
+                <tr key={row.id} className="border-b border-line-soft last:border-0 hover:bg-wash">
                   <td className="px-4 py-3">
                     <span
                       className={cn(
@@ -144,14 +144,14 @@ export function AuditLogsPanel({
                       {row.action}
                     </span>
                   </td>
-                  <td className="px-4 py-3 font-mono text-slate-200">{row.target_id ?? "—"}</td>
-                  <td className="px-4 py-3 font-mono text-[11px] text-slate-400">
+                  <td className="px-4 py-3 font-mono text-ink">{row.target_id ?? "—"}</td>
+                  <td className="px-4 py-3 font-mono text-[11px] text-ink-3">
                     {Object.keys(row.details || {}).length > 0
                       ? JSON.stringify(row.details)
                       : "—"}
                   </td>
-                  <td className="px-4 py-3 font-mono text-slate-400">{row.ip_address ?? "—"}</td>
-                  <td className="px-4 py-3 text-slate-400">{formatDate(row.created_at)}</td>
+                  <td className="px-4 py-3 font-mono text-ink-3">{row.ip_address ?? "—"}</td>
+                  <td className="px-4 py-3 text-ink-3">{formatDate(row.created_at)}</td>
                 </tr>
               ))}
             </tbody>

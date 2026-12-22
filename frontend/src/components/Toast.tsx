@@ -53,24 +53,24 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             key={item.id}
             className={cn(
               "glass pointer-events-auto flex animate-slide-in-right items-center gap-3 rounded-xl px-4 py-3 shadow-2xl",
-              item.kind === "success" ? "border-emerald-500/30" : "border-red-500/30",
+              item.kind === "success" ? "border-emerald-2/35" : "border-red-2/35",
             )}
           >
             <div
               className={cn(
                 "flex h-6 w-6 shrink-0 items-center justify-center rounded-full",
                 item.kind === "success"
-                  ? "bg-emerald-500/15 text-emerald-400"
-                  : "bg-red-500/15 text-red-400",
+                  ? "bg-emerald-2/15 text-emerald-fg"
+                  : "bg-red-2/15 text-red-fg",
               )}
             >
               {item.kind === "success" ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
             </div>
-            <p className="flex-1 text-sm text-slate-200">{item.message}</p>
+            <p className="flex-1 text-sm text-ink">{item.message}</p>
             <button
               type="button"
               onClick={() => remove(item.id)}
-              className="text-slate-500 transition hover:text-slate-300"
+              className="text-ink-4 transition hover:text-ink-2"
               aria-label="Dismiss notification"
             >
               <X className="h-4 w-4" />

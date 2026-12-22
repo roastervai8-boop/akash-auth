@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,16 +31,32 @@ def as_utc(value: datetime | None) -> datetime | None:
 
 
 async def get_access_claims(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> dict:
-    """Decode the bearer token into claims, rejecting missing/invalid tokens."""
-    if credentials is None or not credentials.credentials:
+    """Decode the bearer token into claims, rejecting missing/invalid tokens.
+
+    Some reverse proxies (notably the WorkBuddy share-code gateway) overwrite
+    the Authorization header with their own session token. Accept the AKASH
+    JWT from X-Akash-Token first so auth survives those proxies.
+    """
+    raw = request.headers.get("x-akash-token", "")
+    if not raw and credentials is not None:
+        raw = credentials.credentials or ""
+    # Fall back to a gateway-injected token only if it is actually one of ours.
+    if not raw or decode_access_token_full(raw) is None:
+        candidate = request.headers.get("authorization", "")
+        if candidate.startswith("Bearer "):
+            candidate = candidate[7:].strip()
+            if decode_access_token_full(candidate) is not None:
+                raw = candidate
+    if not raw:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    claims = decode_access_token_full(credentials.credentials)
+    claims = decode_access_token_full(raw)
     if claims is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

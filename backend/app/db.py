@@ -70,6 +70,57 @@ async def create_all() -> None:
 
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_ensure_reseller_columns)
+    # Backfill grants for resellers created before the multi-app system.
+    from sqlalchemy import select
+    from app.models import Reseller, ResellerApplication
+
+    async with get_session_factory()() as session:
+        existing = set(
+            (
+                await session.execute(
+                    select(ResellerApplication.reseller_id, ResellerApplication.application_id)
+                )
+            ).all()
+        )
+        rows = (await session.execute(select(Reseller.id, Reseller.application_id))).all()
+        added = False
+        for reseller_id, application_id in rows:
+            if (reseller_id, application_id) not in existing:
+                session.add(
+                    ResellerApplication(reseller_id=reseller_id, application_id=application_id)
+                )
+                added = True
+        if added:
+            await session.commit()
+
+
+def _ensure_reseller_columns(sync_conn) -> None:
+    """Add new reseller key/lock columns to existing SQLite/dev tables if missing."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(sync_conn)
+    if "resellers" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("resellers")}
+    additions = [
+        ("key_lookup_hash", "VARCHAR(64)"),
+        ("key_preview", "VARCHAR(32)"),
+        ("max_keys", "INTEGER"),
+        ("bound_device_id", "VARCHAR(128)"),
+        ("bound_ip", "VARCHAR(64)"),
+        ("active_session_jti", "VARCHAR(64)"),
+    ]
+    for col_name, col_type in additions:
+        if col_name not in existing:
+            sync_conn.execute(text(f"ALTER TABLE resellers ADD COLUMN {col_name} {col_type}"))
+    if "key_lookup_hash" not in existing:
+        sync_conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_resellers_key_lookup_hash "
+                "ON resellers (key_lookup_hash)"
+            )
+        )
 
 
 def sync_engine_url(url: str) -> str:

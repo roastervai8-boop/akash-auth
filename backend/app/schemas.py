@@ -268,14 +268,19 @@ _USERNAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{2,49}")
 
 class ResellerCreate(BaseModel):
     application_id: str = Field(min_length=1, max_length=100)
-    username: str = Field(min_length=3, max_length=50)
-    # Omitted = the server mints a strong password and returns it once.
+    username: str | None = Field(default=None, max_length=50)
+    # Omitted = the server mints a strong password / login key and returns it once.
     password: str | None = Field(default=None, min_length=8, max_length=200)
+    max_keys: int | None = Field(default=None, ge=0, le=100000)
 
     @field_validator("username")
     @classmethod
-    def validate_username(cls, value: str) -> str:
+    def validate_username(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         candidate = value.strip().lower()
+        if not candidate:
+            return None
         if not _USERNAME_PATTERN.fullmatch(candidate):
             raise ValueError(
                 "Username must be 3-50 characters: a-z, 0-9, dot, dash or "
@@ -284,35 +289,58 @@ class ResellerCreate(BaseModel):
         return candidate
 
 
+class ResellerAppGrant(BaseModel):
+    app_id: str
+    name: str
+    is_primary: bool = False
+
+
 class ResellerOut(BaseModel):
     id: str
     username: str
     application_app_id: str | None = None
     application_name: str | None = None
+    applications: list[ResellerAppGrant] = []
+    key_preview: str | None = None
+    max_keys: int | None = None
     is_active: bool
+    device_locked: bool = False
+    bound_ip: str | None = None
     created_at: datetime
     last_login_at: datetime | None = None
     key_count: int = 0
 
 
 class ResellerCreatedOut(ResellerOut):
-    """Create/reset response — ``password`` is only ever present here."""
+    """Create/reset response — ``login_key`` and ``password`` are only ever present here."""
 
     password: str | None = None
+    login_key: str | None = None
 
 
 class ResellerUpdate(BaseModel):
     is_active: bool | None = None
+    # Full replacement of the reseller's permitted applications. Entries are
+    # public app_ids (e.g. "OPT"). The primary app is always kept; the list
+    # can never be empty. Existing login key and password are unaffected.
+    application_ids: list[str] | None = Field(default=None, max_length=200)
+    primary_application_id: str | None = Field(default=None, max_length=100)
     # Setting a password resets it; the old one stops working immediately.
     password: str | None = Field(default=None, min_length=8, max_length=200)
-    # reset_password=True mints a fresh random password and returns it once —
-    # used by the admin panel's "Reset PW" button when no password is typed.
+    # reset_password=True mints a fresh random password and returns it once.
     reset_password: bool = False
+    # reset_key=True mints a fresh reseller login key and clears the active session.
+    reset_key: bool = False
+    # reset_device=True unbinds the PC/IP lock so the reseller can sign in on a new PC.
+    reset_device: bool = False
+    max_keys: int | None = Field(default=None, ge=0, le=100000)
 
 
 class ResellerLogin(BaseModel):
-    username: str = Field(min_length=1, max_length=50)
-    password: str = Field(min_length=1, max_length=200)
+    key: str | None = Field(default=None, min_length=1, max_length=128)
+    username: str | None = Field(default=None, min_length=1, max_length=50)
+    password: str | None = Field(default=None, min_length=1, max_length=200)
+    device_id: str | None = Field(default=None, min_length=4, max_length=128)
     # Same signed single-use challenge as the admin login (GET /auth/challenge).
     challenge: str | None = Field(default=None, max_length=128)
     challenge_expires_at: int | None = None
@@ -331,14 +359,18 @@ class ResellerMeOut(BaseModel):
     id: str
     username: str
     application: ResellerAppInfo
+    applications: list[ResellerAppInfo] = []
     total_keys: int = 0
     active_keys: int = 0
     unlimited_keys: int = 0
+    max_keys: int | None = None
+    remaining_keys: int | None = None
 
 
 class ResellerKeyCreate(BaseModel):
-    """What a reseller may mint: keys for their own app, nothing else."""
+    """What a reseller may mint: keys for one of their granted apps only."""
 
+    application_id: str | None = Field(default=None, max_length=100)
     count: int = Field(default=1, ge=1, le=25)
     duration: DurationLiteral = "30d"
     device_limit: int = Field(default=1, ge=0, le=10000)

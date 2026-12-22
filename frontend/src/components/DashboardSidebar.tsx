@@ -19,6 +19,7 @@ import type { Application } from "@/lib/api";
 import { SITE_VERSION_LABEL } from "@/lib/site-version";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/StatusBadge";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 export type SidebarTab =
   | "applications"
@@ -105,23 +106,23 @@ function AppSwitcher({ applications, activeAppId, onChange }: AppSwitcherProps) 
             "h-2 w-2 shrink-0 rounded-full",
             active
               ? active.is_active
-                ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]"
-                : "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]"
-              : "bg-slate-600",
+                ? "bg-emerald shadow-[0_0_8px_var(--c-emerald)]"
+                : "bg-amber shadow-[0_0_8px_var(--c-amber)]"
+              : "bg-ink-5",
           )}
           aria-hidden="true"
         />
-        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-white">
+        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink-strong">
           {active ? active.name : "No application"}
         </span>
         {active && (
-          <span className="shrink-0 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-px font-mono text-[10px] text-slate-400">
+          <span className="shrink-0 rounded-md border border-line-strong bg-wash-2 px-1.5 py-px font-mono text-[10px] text-ink-3">
             v{active.version}
           </span>
         )}
         <ChevronDown
           className={cn(
-            "h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200",
+            "h-4 w-4 shrink-0 text-ink-4 transition-transform duration-200",
             open && "rotate-180",
           )}
           aria-hidden="true"
@@ -132,10 +133,10 @@ function AppSwitcher({ applications, activeAppId, onChange }: AppSwitcherProps) 
         <div
           role="listbox"
           aria-label="Active application"
-          className="animate-fade-in absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-72 overflow-y-auto rounded-xl border border-white/10 bg-[#0b0d17] p-1 shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
+          className="animate-fade-in absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-72 overflow-y-auto rounded-xl border border-line-strong bg-[var(--c-menu)] p-1 shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
         >
           {applications.length === 0 && (
-            <div className="px-3 py-2.5 text-xs text-slate-500">
+            <div className="px-3 py-2.5 text-xs text-ink-4">
               No applications yet — create one first.
             </div>
           )}
@@ -153,25 +154,25 @@ function AppSwitcher({ applications, activeAppId, onChange }: AppSwitcherProps) 
                 }}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition",
-                  selected ? "bg-white/[0.07]" : "hover:bg-white/[0.04]",
+                  selected ? "bg-wash-3" : "hover:bg-wash-2",
                 )}
               >
                 <span
                   className={cn(
                     "h-1.5 w-1.5 shrink-0 rounded-full",
-                    app.is_active ? "bg-emerald-400" : "bg-amber-400",
+                    app.is_active ? "bg-emerald" : "bg-amber",
                   )}
                   aria-hidden="true"
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-medium text-slate-100">
+                  <span className="block truncate text-[13px] font-medium text-ink-strong">
                     {app.name}
                   </span>
-                  <span className="block truncate font-mono text-[10px] text-slate-500">
+                  <span className="block truncate font-mono text-[10px] text-ink-4">
                     {app.app_id} · v{app.version} · {app.key_count} keys
                   </span>
                 </span>
-                {selected && <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />}
+                {selected && <ShieldCheck className="h-3.5 w-3.5 text-emerald-fg" />}
               </button>
             );
           })}
@@ -214,29 +215,29 @@ export function DashboardSidebar({
           type="button"
           aria-label="Close navigation"
           onClick={onCloseMobile}
-          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-40 bg-[var(--c-overlay-strong)] backdrop-blur-sm lg:hidden"
         />
       )}
 
       <aside
         className={cn(
-          "dashboard-rail fixed inset-y-0 left-0 z-50 flex w-[272px] flex-col border-r border-white/8 bg-[#08090f] transition-transform duration-300 lg:sticky lg:top-0 lg:z-20 lg:h-screen lg:translate-x-0",
+          "dashboard-rail fixed inset-y-0 left-0 z-50 flex w-[272px] flex-col border-r border-line bg-[var(--c-rail)] transition-transform duration-300 lg:sticky lg:top-0 lg:z-20 lg:h-screen lg:translate-x-0",
           mobileOpen ? "translate-x-0" : "-translate-x-full",
         )}
       >
         {/* ── Brand ─────────────────────────────────────────── */}
-        <div className="flex items-center gap-3 border-b border-white/8 px-5 py-4">
+        <div className="flex items-center gap-3 border-b border-line px-5 py-4">
           <div className="logo-tile relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl">
             <img src="/logo.webp" alt="CHEAT 777" className="h-full w-full object-cover" />
           </div>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="flex items-center gap-2">
-              <span className="truncate text-sm font-bold tracking-wide text-white">CHEAT 777</span>
-              <span className="shrink-0 rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-widest text-violet-300">
+              <span className="truncate text-sm font-bold tracking-wide text-ink-strong">CHEAT 777</span>
+              <span className="shrink-0 rounded-md border border-brand-2/30 bg-brand-2/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-widest text-brand-fg">
                 {SITE_VERSION_LABEL}
               </span>
             </div>
-            <div className="mt-0.5 text-[10px] uppercase tracking-[0.22em] text-slate-500">
+            <div className="mt-0.5 text-[10px] uppercase tracking-[0.22em] text-ink-4">
               Security Console
             </div>
           </div>
@@ -244,7 +245,7 @@ export function DashboardSidebar({
             type="button"
             onClick={onCloseMobile}
             aria-label="Close navigation"
-            className="rounded-lg p-1.5 text-slate-500 transition hover:bg-white/5 hover:text-white lg:hidden"
+            className="rounded-lg p-1.5 text-ink-4 transition hover:bg-wash-3 hover:text-ink-strong lg:hidden"
           >
             <X className="h-4 w-4" />
           </button>
@@ -252,7 +253,7 @@ export function DashboardSidebar({
 
         {/* ── Active application ─────────────────────────────── */}
         <div className="px-4 pb-2 pt-5">
-          <div className="mb-2.5 px-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">
+          <div className="mb-2.5 px-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-ink-4">
             Active Application
           </div>
           <AppSwitcher
@@ -269,7 +270,7 @@ export function DashboardSidebar({
         >
           {SIDEBAR_GROUPS.map((group) => (
             <div key={group.label} className="mb-5">
-              <div className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">
+              <div className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-ink-4">
                 {group.label}
               </div>
               <div className="space-y-0.5">
@@ -288,7 +289,7 @@ export function DashboardSidebar({
                       className={cn("rail-item w-full", active && "rail-item-active")}
                     >
                       <Icon
-                        className={cn("h-4 w-4 shrink-0", active ? "text-violet-300" : "text-slate-500")}
+                        className={cn("h-4 w-4 shrink-0", active ? "text-brand-fg" : "text-ink-4")}
                         aria-hidden="true"
                       />
                       <span className="truncate">{item.label}</span>
@@ -301,14 +302,21 @@ export function DashboardSidebar({
         </nav>
 
         {/* ── Session + seller card ──────────────────────────── */}
-        <div className="border-t border-white/8 px-4 pb-4 pt-3">
+        <div className="border-t border-line px-4 pb-4 pt-3">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <StatusBadge />
             {adminEmail && (
-              <span className="truncate font-mono text-[10px] text-slate-500" title={adminEmail}>
+              <span className="truncate font-mono text-[10px] text-ink-4" title={adminEmail}>
                 {adminEmail}
               </span>
             )}
+          </div>
+
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-ink-4">
+              Theme
+            </span>
+            <ThemeToggle />
           </div>
 
           <div className="mb-3 flex items-center gap-2">

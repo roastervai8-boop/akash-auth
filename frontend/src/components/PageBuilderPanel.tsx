@@ -105,12 +105,12 @@ export function PageBuilderPanel() {
     <section className="glass rounded-2xl p-6">
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-fuchsia-500/15 text-fuchsia-300 ring-1 ring-fuchsia-500/25">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-fuchsia-2/15 text-fuchsia-fg ring-1 ring-fuchsia-2/25">
             <Sparkles className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-white">Main Page Builder</h2>
-            <p className="text-xs text-slate-400">
+            <h2 className="text-base font-semibold text-ink-strong">Main Page Builder</h2>
+            <p className="text-xs text-ink-3">
               Protected integration pack — fetched from the server after login.
               The prompt and the code never live in the website bundle.
             </p>
@@ -155,16 +155,16 @@ export function PageBuilderPanel() {
           className={cn(
             "flex items-start gap-3 rounded-xl border p-4 text-left transition",
             mode === "prompt"
-              ? "border-violet-500/50 bg-violet-500/12 ring-1 ring-violet-500/30"
-              : "border-white/10 bg-black/25 hover:border-white/20",
+              ? "border-brand-2/50 bg-brand-2/12 ring-1 ring-brand-2/30"
+              : "border-line-strong bg-well hover:border-line-hover",
           )}
         >
-          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/20 text-violet-300">
+          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-2/20 text-brand-fg">
             <Sparkles className="h-4 w-4" />
           </div>
           <div>
-            <div className="text-xs font-semibold text-white">AI Auto-Add Prompt</div>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+            <div className="text-xs font-semibold text-ink-strong">AI Auto-Add Prompt</div>
+            <p className="mt-1 text-[11px] leading-relaxed text-ink-3">
               Full prompt with credentials, hard rules and reference code. Paste
               it into any AI assistant and it integrates the main page itself.
             </p>
@@ -177,16 +177,16 @@ export function PageBuilderPanel() {
           className={cn(
             "flex items-start gap-3 rounded-xl border p-4 text-left transition",
             mode === "manual"
-              ? "border-cyan-500/50 bg-cyan-500/12 ring-1 ring-cyan-500/30"
-              : "border-white/10 bg-black/25 hover:border-white/20",
+              ? "border-cyan-2/50 bg-cyan-2/12 ring-1 ring-cyan-2/30"
+              : "border-line-strong bg-well hover:border-line-hover",
           )}
         >
-          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan-500/20 text-cyan-300">
+          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan-2/20 text-cyan-fg">
             <Wrench className="h-4 w-4" />
           </div>
           <div>
-            <div className="text-xs font-semibold text-white">Manual Copy</div>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+            <div className="text-xs font-semibold text-ink-strong">Manual Copy</div>
+            <p className="mt-1 text-[11px] leading-relaxed text-ink-3">
               Direct client files with per-file copy buttons. Paste them into your
               application&apos;s main page yourself.
             </p>
@@ -196,7 +196,7 @@ export function PageBuilderPanel() {
 
       {/* Optional feature description */}
       <div className="mt-4">
-        <label className="mb-1.5 block text-xs font-medium text-slate-300">
+        <label className="mb-1.5 block text-xs font-medium text-ink-2">
           What should the AI build? (optional)
         </label>
         <textarea
@@ -223,14 +223,14 @@ export function PageBuilderPanel() {
           {loading ? "Fetching protected pack..." : "Generate integration pack"}
         </button>
         {selectedApp && (
-          <span className="text-[11px] text-slate-500">
+          <span className="text-[11px] text-ink-4">
             {selectedApp.name} · v{selectedApp.version} · {mode === "prompt" ? "AI prompt" : "Manual files"}
           </span>
         )}
       </div>
 
       {booting && (
-        <div className="mt-6 flex items-center gap-2 text-sm text-slate-400">
+        <div className="mt-6 flex items-center gap-2 text-sm text-ink-3">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading builder...
         </div>
       )}
@@ -238,9 +238,9 @@ export function PageBuilderPanel() {
       {/* Output */}
       {result && mode === "prompt" && result.prompt && (
         <div className="mt-5 space-y-3">
-          <div className="relative overflow-hidden rounded-xl border border-white/10 bg-[#05070e]">
-            <div className="flex items-center justify-between border-b border-white/8 bg-white/[0.02] px-4 py-2.5">
-              <span className="font-mono text-[11px] text-slate-400">
+          <div className="relative overflow-hidden rounded-xl border border-line-strong bg-[var(--c-code)]">
+            <div className="flex items-center justify-between border-b border-line bg-wash px-4 py-2.5">
+              <span className="font-mono text-[11px] text-ink-3">
                 {result.app_name} · {result.target_label} · AI PROMPT
               </span>
               <button
@@ -249,14 +249,14 @@ export function PageBuilderPanel() {
                 className="btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs"
               >
                 {copiedId === "prompt" ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-300" />
+                  <Check className="h-3.5 w-3.5 text-emerald-fg" />
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
                 {copiedId === "prompt" ? "Copied" : "Copy AI Prompt"}
               </button>
             </div>
-            <pre className="max-h-[480px] overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-slate-200">
+            <pre className="max-h-[480px] overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-ink">
               <code>{result.prompt}</code>
             </pre>
           </div>
@@ -269,10 +269,10 @@ export function PageBuilderPanel() {
           {result.snippets.map((snippet) => (
             <div
               key={snippet.id}
-              className="relative overflow-hidden rounded-xl border border-white/10 bg-[#05070e]"
+              className="relative overflow-hidden rounded-xl border border-line-strong bg-[var(--c-code)]"
             >
-              <div className="flex items-center justify-between border-b border-white/8 bg-white/[0.02] px-4 py-2.5">
-                <span className="inline-flex items-center gap-2 font-mono text-[11px] text-slate-400">
+              <div className="flex items-center justify-between border-b border-line bg-wash px-4 py-2.5">
+                <span className="inline-flex items-center gap-2 font-mono text-[11px] text-ink-3">
                   <FileCode2 className="h-3.5 w-3.5" />
                   {snippet.filename} · {snippet.language}
                 </span>
@@ -282,14 +282,14 @@ export function PageBuilderPanel() {
                   className="btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs"
                 >
                   {copiedId === snippet.id ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-300" />
+                    <Check className="h-3.5 w-3.5 text-emerald-fg" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
                   {copiedId === snippet.id ? "Copied" : "Copy"}
                 </button>
               </div>
-              <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-slate-200">
+              <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-ink">
                 <code>{snippet.content}</code>
               </pre>
             </div>
@@ -304,8 +304,8 @@ export function PageBuilderPanel() {
 /** Proof that the pack came from the AKASH AUTH server and was not edited. */
 function IntegrityLine({ result }: { result: PageBuilderResult }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] px-4 py-2.5 font-mono text-[10px] text-slate-400">
-      <span className="inline-flex items-center gap-1.5 text-emerald-300">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-emerald-2/20 bg-emerald-2/[0.05] px-4 py-2.5 font-mono text-[10px] text-ink-3">
+      <span className="inline-flex items-center gap-1.5 text-emerald-fg">
         <ShieldCheck className="h-3 w-3" /> server-signed
       </span>
       <span>server_time: {result.server_time}</span>

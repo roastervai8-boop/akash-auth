@@ -1,0 +1,11 @@
+[2026-12-19 09:20:04] === prepare start ===
+[2026-12-19 09:20:04] database backup: /c/Users/AKASH/Desktop/keyauth by akash/logs/akash.db.pre-update-2.13.6
+[2026-12-19 09:20:04] syncing backend source -> deploy package
+[2026-12-19 09:20:06] version: v2.13.6 -> v2.13.7
+[2026-12-19 09:20:06] building frontend
+[2026-12-19 09:20:53] deploying frontend to Netlify
+[2026-12-19 09:21:20] promoted + locked deploy 6b262256cb9a4d775d9cf1ad
+[2026-12-19 09:21:20] === prepare done. Redeploy API from /c/Users/AKASH/AppData/Local/Temp/akash-deploy/backend, then run: bash scripts/auto_update.sh verify ===
+[2026-12-19 09:21:54] === verify v2.13.7 ===
+[2026-12-19 09:21:55] API health: {"status":"ok","service":"akash-auth","protocol":"akash-auth/v1","version":"2.13.7"}
+[2026-12-19 09:22:00] === verified live: https://akash-auth.netlify.app (v2.13.7) ===

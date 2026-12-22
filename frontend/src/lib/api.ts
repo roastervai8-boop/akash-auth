@@ -652,27 +652,40 @@ export async function checkHealth(): Promise<boolean> {
 // (reseller token). The two never share a fetch path.
 // ---------------------------------------------------------------------------
 
+export interface ResellerAppGrant {
+  app_id: string;
+  name: string;
+  is_primary: boolean;
+}
+
 export interface ResellerRecord {
   id: string;
   username: string;
   application_app_id: string | null;
   application_name: string | null;
+  applications: ResellerAppGrant[];
+  key_preview: string | null;
+  max_keys: number | null;
   is_active: boolean;
+  device_locked: boolean;
+  bound_ip: string | null;
   created_at: string;
   last_login_at: string | null;
   key_count: number;
 }
 
 export interface ResellerCreated extends ResellerRecord {
-  /** Present only on create/reset — the one time the password is visible. */
+  /** Present only on create/reset — the one time the key/password is visible. */
   password: string | null;
+  login_key: string | null;
 }
 
 export interface CreateResellerInput {
   application_id: string;
-  username: string;
+  username?: string;
   /** Omitted = server mints a strong password and returns it once. */
   password?: string;
+  max_keys?: number | null;
 }
 
 export async function listResellers(applicationId?: string): Promise<ResellerRecord[]> {
@@ -694,7 +707,16 @@ export async function createReseller(input: CreateResellerInput): Promise<Resell
 
 export async function updateReseller(
   resellerId: string,
-  patch: { is_active?: boolean; password?: string; reset_password?: boolean },
+  patch: {
+    is_active?: boolean;
+    password?: string;
+    reset_password?: boolean;
+    reset_key?: boolean;
+    reset_device?: boolean;
+    max_keys?: number | null;
+    application_ids?: string[];
+    primary_application_id?: string;
+  },
 ): Promise<ResellerCreated> {
   return apiFetch<ResellerCreated>(`/api/admin/resellers/${encodeURIComponent(resellerId)}`, {
     method: "PATCH",
@@ -706,6 +728,39 @@ export async function deleteReseller(resellerId: string): Promise<void> {
   await apiFetch<{ message: string }>(`/api/admin/resellers/${encodeURIComponent(resellerId)}`, {
     method: "DELETE",
   });
+}
+
+/** Full replacement of a reseller's permitted applications. */
+export async function setResellerApplications(
+  resellerId: string,
+  applicationIds: string[],
+): Promise<ResellerAppGrant[]> {
+  return apiFetch<ResellerAppGrant[]>(
+    `/api/admin/resellers/${encodeURIComponent(resellerId)}/applications`,
+    { method: "PUT", body: JSON.stringify(applicationIds) },
+  );
+}
+
+/** Grant one more app without touching existing permissions. */
+export async function grantResellerApplication(
+  resellerId: string,
+  applicationId: string,
+): Promise<ResellerAppGrant[]> {
+  return apiFetch<ResellerAppGrant[]>(
+    `/api/admin/resellers/${encodeURIComponent(resellerId)}/applications/${encodeURIComponent(applicationId)}`,
+    { method: "POST" },
+  );
+}
+
+/** Revoke one app. Primary app and the last remaining grant are protected. */
+export async function revokeResellerApplication(
+  resellerId: string,
+  applicationId: string,
+): Promise<ResellerAppGrant[]> {
+  return apiFetch<ResellerAppGrant[]>(
+    `/api/admin/resellers/${encodeURIComponent(resellerId)}/applications/${encodeURIComponent(applicationId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export interface ResellerAppInfo {
@@ -720,16 +775,57 @@ export interface ResellerSession {
   id: string;
   username: string;
   application: ResellerAppInfo;
+  applications: ResellerAppInfo[];
   total_keys: number;
   active_keys: number;
   unlimited_keys: number;
+  max_keys: number | null;
+  remaining_keys: number | null;
 }
 
 export interface ResellerKeyInput {
+  application_id?: string | null;
   count: number;
   duration: "1d" | "7d" | "30d" | "90d" | "365d" | "lifetime";
   device_limit: number;
   label_prefix?: string | null;
+}
+
+const RESELLER_DEVICE_ID_KEY = "akash_reseller_device_id";
+
+/** Stable per-PC/browser identifier for single-PC reseller key locking. */
+export function getOrCreateResellerDeviceId(): string {
+  if (typeof window === "undefined") return "ssr-device";
+  let id = window.localStorage.getItem(RESELLER_DEVICE_ID_KEY);
+  if (!id || id.length < 8) {
+    id =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? `pc-${crypto.randomUUID()}`
+        : `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    window.localStorage.setItem(RESELLER_DEVICE_ID_KEY, id);
+  }
+  return id;
+}
+
+/** Reseller sign-in with Login Key + single-PC device lock. */
+export async function resellerLoginWithKey(
+  key: string,
+  challenge?: ChallengeTicket,
+): Promise<void> {
+  const body: Record<string, unknown> = {
+    key: key.trim(),
+    device_id: getOrCreateResellerDeviceId(),
+  };
+  if (challenge) {
+    body.challenge = challenge.challenge;
+    body.challenge_expires_at = challenge.expires_at;
+    body.challenge_sig = challenge.challenge_sig;
+  }
+  const result = await resellerFetch<{ access_token: string; token_type: string }>(
+    "/api/reseller/login",
+    { method: "POST", body: JSON.stringify(body) },
+  );
+  setResellerToken(result.access_token);
 }
 
 /** Reseller sign-in: fresh signed challenge, token into the reseller bucket. */
@@ -738,7 +834,11 @@ export async function resellerLogin(
   password: string,
   challenge?: ChallengeTicket,
 ): Promise<void> {
-  const body: Record<string, unknown> = { username, password };
+  const body: Record<string, unknown> = {
+    username,
+    password,
+    device_id: getOrCreateResellerDeviceId(),
+  };
   if (challenge) {
     body.challenge = challenge.challenge;
     body.challenge_expires_at = challenge.expires_at;

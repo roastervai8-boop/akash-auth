@@ -174,14 +174,18 @@ async def test_reseller_tokens_cannot_cross_the_boundary(client: AsyncClient) ->
         response = await client.get(path, headers=auth)
         assert response.status_code == 401, path
 
-    # A mint aimed at another application still lands in the reseller's own:
-    # the body's application_id is ignored, the row decides.
+    # A mint aimed at an ungranted application is rejected outright. The
+    # grant table, not the request body, decides what the reseller may sell.
     other_app = await create_app(client, headers, "Someone Else")
     mint = await client.post(
         "/api/reseller/keys",
         json={"count": 1, "application_id": other_app},
         headers=auth,
     )
+    assert mint.status_code == 403, mint.text
+
+    # A mint without an explicit application_id lands in the primary app.
+    mint = await client.post("/api/reseller/keys", json={"count": 1}, headers=auth)
     assert mint.status_code == 201, mint.text
     mine = (await client.get("/api/reseller/keys", headers=auth)).json()
     assert len(mine) == 1
@@ -281,3 +285,61 @@ async def test_reseller_deactivate_reset_and_delete(client: AsyncClient) -> None
     assert (
         await client.delete("/api/admin/resellers/not-a-uuid", headers=headers)
     ).status_code == 404
+
+
+async def _reseller_key_login(client: AsyncClient, key: str, device_id: str | None = None):
+    challenge = await client.get("/api/auth/challenge")
+    assert challenge.status_code == 200, challenge.text
+    body: dict = {"key": key, **_challenge_body(challenge.json())}
+    if device_id is not None:
+        body["device_id"] = device_id
+    return await client.post("/api/reseller/login", json=body)
+
+
+async def test_reseller_key_login_single_device_lock_and_quota(client: AsyncClient) -> None:
+    headers = await admin_headers(client)
+    app_id = await create_app(client, headers, "Key Login App")
+
+    # Admin creates a reseller without typing a username, with max_keys=2.
+    created_resp = await client.post(
+        "/api/admin/resellers",
+        json={"application_id": app_id, "max_keys": 2},
+        headers=headers,
+    )
+    assert created_resp.status_code == 201, created_resp.text
+    created = created_resp.json()
+    login_key = created["login_key"]
+    assert login_key and login_key.startswith("RSL-")
+    assert created["max_keys"] == 2
+    assert created["device_locked"] is False
+
+    # First PC logs in with the key and binds device-pc-1.
+    pc1 = await _reseller_key_login(client, login_key, device_id="device-pc-1")
+    assert pc1.status_code == 200, pc1.text
+    auth1 = {"Authorization": f"Bearer {pc1.json()['access_token']}"}
+
+    # Second PC is blocked with 403.
+    pc2 = await _reseller_key_login(client, login_key, device_id="device-pc-2")
+    assert pc2.status_code == 403
+
+    # Same PC can still log in.
+    pc1_again = await _reseller_key_login(client, login_key, device_id="device-pc-1")
+    assert pc1_again.status_code == 200
+
+    # Reseller can mint up to max_keys (2), but 3rd is rejected.
+    mint_two = await client.post("/api/reseller/keys", json={"count": 2}, headers=auth1)
+    assert mint_two.status_code == 201, mint_two.text
+    mint_over = await client.post("/api/reseller/keys", json={"count": 1}, headers=auth1)
+    assert mint_over.status_code == 403
+
+    # Admin resets device lock -> PC 2 can now bind and log in.
+    unlock = await client.patch(
+        f"/api/admin/resellers/{created['id']}",
+        json={"reset_device": True},
+        headers=headers,
+    )
+    assert unlock.status_code == 200, unlock.text
+    assert unlock.json()["device_locked"] is False
+
+    pc2_ok = await _reseller_key_login(client, login_key, device_id="device-pc-2")
+    assert pc2_ok.status_code == 200, pc2_ok.text

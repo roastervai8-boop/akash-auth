@@ -7,19 +7,27 @@ import {
   Copy,
   KeyRound,
   Loader2,
+  Pause,
+  Play,
   Plus,
   Power,
   RefreshCw,
   Trash2,
+  Unlock,
   UserPlus,
   Users,
+  LayoutGrid,
+  Check,
 } from "lucide-react";
 import {
   createReseller,
+  deleteKey,
   deleteReseller,
   listApplications,
   listKeysByReseller,
   listResellers,
+  setResellerApplications,
+  updateKeyStatus,
   updateReseller,
   type ApiError,
   type Application,
@@ -55,17 +63,23 @@ export function ResellersOverview({
   const [applications, setApplications] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
   const [username, setUsername] = useState("");
+  const [maxKeysInput, setMaxKeysInput] = useState("");
   const [appId, setAppId] = useState("");
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [freshPassword, setFreshPassword] = useState<{
+  const [busyKeyId, setBusyKeyId] = useState<string | null>(null);
+  const [freshSecret, setFreshSecret] = useState<{
     username: string;
-    password: string;
+    loginKey: string;
   } | null>(null);
   /** Expanded row: the reseller's own minted keys. */
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedKeys, setExpandedKeys] = useState<KeyRecord[]>([]);
   const [keysLoading, setKeysLoading] = useState(false);
+  /** Reseller whose app permissions are being edited. */
+  const [appsFor, setAppsFor] = useState<ResellerRecord | null>(null);
+  const [selectedApps, setSelectedApps] = useState<string[]>([]);
+  const [savingApps, setSavingApps] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -106,19 +120,25 @@ export function ResellersOverview({
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = username.trim().toLowerCase();
-    if (!name || !appId) return;
+    if (!appId) return;
+    const parsedMax = maxKeysInput.trim() ? Number.parseInt(maxKeysInput.trim(), 10) : null;
     setCreating(true);
     try {
-      const created = await createReseller({ application_id: appId, username: name });
-      if (created.password) {
-        setFreshPassword({ username: created.username, password: created.password });
+      const created = await createReseller({
+        application_id: appId,
+        ...(name ? { username: name } : {}),
+        ...(parsedMax && parsedMax > 0 ? { max_keys: parsedMax } : {}),
+      });
+      if (created.login_key) {
+        setFreshSecret({ username: created.username, loginKey: created.login_key });
       }
       setUsername("");
-      success(`Reseller "${created.username}" created for ${created.application_name}`);
+      setMaxKeysInput("");
+      success(`Reseller key created for ${created.application_name}`);
       await load();
       onChanged?.();
     } catch (err) {
-      toastError((err as ApiError).message || "Could not create reseller");
+      toastError((err as ApiError).message || "Could not create reseller key");
     } finally {
       setCreating(false);
     }
@@ -147,18 +167,84 @@ export function ResellersOverview({
       "Could not update reseller",
     );
 
-  const handleResetPassword = (row: ResellerRecord) =>
+  const handleResetKey = (row: ResellerRecord) =>
     run(
       row.id,
       async () => {
-        const updated = await updateReseller(row.id, { reset_password: true });
-        if (updated.password) {
-          setFreshPassword({ username: updated.username, password: updated.password });
+        const updated = await updateReseller(row.id, { reset_key: true });
+        if (updated.login_key) {
+          setFreshSecret({ username: updated.username, loginKey: updated.login_key });
         }
-        success(`Password reset for ${row.username}`);
+        success(`Login key reset for ${row.username}`);
       },
-      "Could not reset password",
+      "Could not reset login key",
     );
+
+  const handleUnlockDevice = (row: ResellerRecord) =>
+    run(
+      row.id,
+      async () => {
+        await updateReseller(row.id, { reset_device: true });
+        success(`PC lock cleared for ${row.username}`);
+      },
+      "Could not clear PC lock",
+    );
+
+  const handleKeyToggle = async (resellerRow: ResellerRecord, key: KeyRecord) => {
+    setBusyKeyId(key.id);
+    const nextStatus = key.status === "active" ? "inactive" : "active";
+    try {
+      await updateKeyStatus(key.id, nextStatus);
+      setExpandedKeys(await listKeysByReseller(resellerRow.id));
+      success(nextStatus === "inactive" ? "Key paused" : "Key resumed");
+    } catch (err) {
+      toastError((err as ApiError).message || "Could not update key status");
+    } finally {
+      setBusyKeyId(null);
+    }
+  };
+
+  const handleKeyDelete = async (resellerRow: ResellerRecord, key: KeyRecord) => {
+    setBusyKeyId(key.id);
+    try {
+      await deleteKey(key.id);
+      setExpandedKeys(await listKeysByReseller(resellerRow.id));
+      await load();
+      onChanged?.();
+      success("Key deleted");
+    } catch (err) {
+      toastError((err as ApiError).message || "Could not delete key");
+    } finally {
+      setBusyKeyId(null);
+    }
+  };
+
+  const openApps = (row: ResellerRecord) => {
+    setAppsFor(row);
+    setSelectedApps(row.applications?.map((app) => app.app_id) ?? []);
+  };
+
+  const handleSaveApps = async () => {
+    if (!appsFor) return;
+    if (selectedApps.length === 0) {
+      toastError("Keep at least one application");
+      return;
+    }
+    setSavingApps(true);
+    try {
+      const grants = await setResellerApplications(appsFor.id, selectedApps);
+      success(
+        `Permissions updated for ${appsFor.username} (${grants.length} app${grants.length === 1 ? "" : "s"})`,
+      );
+      setAppsFor(null);
+      await load();
+      onChanged?.();
+    } catch (err) {
+      toastError((err as ApiError).message || "Could not update permissions");
+    } finally {
+      setSavingApps(false);
+    }
+  };
 
   const handleDelete = (row: ResellerRecord) =>
     run(
@@ -194,9 +280,6 @@ export function ResellersOverview({
     else toastError("Clipboard blocked by the browser");
   };
 
-  const panelUrl =
-    typeof window !== "undefined" ? `${window.location.origin}/reseller` : "/reseller";
-
   return (
     <div className="space-y-5">
       {/* ── Summary ─────────────────────────────────────────── */}
@@ -207,44 +290,30 @@ export function ResellersOverview({
               <Users className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white">Resellers</h2>
-              <p className="text-xs text-slate-400">
-                Usernames that sell keys for one application each.
+              <h2 className="text-lg font-bold text-ink-strong">Resellers</h2>
+              <p className="text-xs text-ink-3">
+                1-PC locked login keys for resellers — track, pause, or delete their minted keys.
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2 rounded-xl border border-white/5 bg-black/25 px-4 py-2.5 text-center">
+          <div className="grid grid-cols-3 gap-2 rounded-xl border border-line-soft bg-well px-4 py-2.5 text-center">
             <div className="px-2">
-              <div className="text-sm font-semibold text-white">{resellers.length}</div>
-              <div className="text-[10px] text-slate-500">Resellers</div>
+              <div className="text-sm font-semibold text-ink-strong">{resellers.length}</div>
+              <div className="text-[10px] text-ink-4">Resellers</div>
             </div>
             <div className="px-2">
-              <div className="text-sm font-semibold text-emerald-300">{activeCount}</div>
-              <div className="text-[10px] text-slate-500">Active</div>
+              <div className="text-sm font-semibold text-emerald-fg">{activeCount}</div>
+              <div className="text-[10px] text-ink-4">Active</div>
             </div>
             <div className="px-2">
-              <div className="text-sm font-semibold text-violet-200">{totalKeysMinted}</div>
-              <div className="text-[10px] text-slate-500">Keys minted</div>
+              <div className="text-sm font-semibold text-brand-fg">{totalKeysMinted}</div>
+              <div className="text-[10px] text-ink-4">Keys minted</div>
             </div>
           </div>
         </div>
 
         {/* ── Create ────────────────────────────────────────── */}
         <form onSubmit={handleCreate} className="mt-5 flex flex-col gap-3 md:flex-row">
-          <div className="relative flex-1">
-            <UserPlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <input
-              className="input-field pl-9 text-xs"
-              placeholder="reseller username (e.g. seller01)"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              minLength={3}
-              maxLength={50}
-              pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,49}"
-              title="3-50 chars: letters, numbers, dot, dash, underscore"
-              required
-            />
-          </div>
           <select
             className="input-field md:w-64 text-xs"
             value={appId}
@@ -259,6 +328,28 @@ export function ResellersOverview({
               </option>
             ))}
           </select>
+          <div className="relative flex-1">
+            <UserPlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" />
+            <input
+              className="input-field pl-9 text-xs"
+              placeholder="reseller label (optional, auto-generated if blank)"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              maxLength={50}
+              pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,49}"
+              title="3-50 chars: letters, numbers, dot, dash, underscore"
+            />
+          </div>
+          <input
+            type="number"
+            min={0}
+            max={100000}
+            className="input-field md:w-36 text-xs"
+            placeholder="Key limit (∞)"
+            value={maxKeysInput}
+            onChange={(event) => setMaxKeysInput(event.target.value)}
+            aria-label="Maximum keys this reseller can mint"
+          />
           <button
             type="submit"
             disabled={creating || !appId}
@@ -269,45 +360,34 @@ export function ResellersOverview({
             ) : (
               <Plus className="h-3.5 w-3.5" />
             )}
-            Create reseller
+            Create reseller key
           </button>
         </form>
-        <p className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-          <span>Reseller panel:</span>
-          <code className="font-mono text-violet-200">{panelUrl}</code>
-          <button
-            type="button"
-            onClick={() => void copy(panelUrl, "Panel link copied")}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[11px] text-slate-300 transition hover:border-violet-500/40 hover:text-violet-200"
-          >
-            <Copy className="h-3 w-3" /> Copy link
-          </button>
-        </p>
 
-        {freshPassword && (
-          <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+        {freshSecret && (
+          <div className="mt-4 rounded-xl border border-amber-2/30 bg-amber-2/10 p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-amber-200">
-                  Password for {freshPassword.username} — shown once, copy it now.
+                <p className="text-xs font-semibold text-amber-fg">
+                  Login Key for {freshSecret.username} — shown once, copy it now (locks to 1st PC on login).
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <code className="rounded-lg border border-amber-500/30 bg-black/40 px-2.5 py-1.5 font-mono text-sm text-amber-100">
-                    {freshPassword.password}
+                  <code className="rounded-lg border border-amber-2/30 bg-well-3 px-2.5 py-1.5 font-mono text-sm text-amber-fg-strong">
+                    {freshSecret.loginKey}
                   </code>
                   <button
                     type="button"
-                    onClick={() => void copy(freshPassword.password, "Password copied")}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-slate-300 transition hover:border-violet-500/40 hover:text-violet-200"
+                    onClick={() => void copy(freshSecret.loginKey, "Login key copied")}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-wash px-2.5 py-1.5 text-[11px] text-ink-2 transition hover:border-brand-2/40 hover:text-brand-fg"
                   >
-                    <Copy className="h-3.5 w-3.5" /> Copy
+                    <Copy className="h-3.5 w-3.5" /> Copy key
                   </button>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setFreshPassword(null)}
-                className="text-slate-400 hover:text-white"
+                onClick={() => setFreshSecret(null)}
+                className="text-ink-3 hover:text-ink-strong"
                 aria-label="Dismiss"
               >
                 ✕
@@ -321,9 +401,9 @@ export function ResellersOverview({
       <div className="glass rounded-2xl p-6">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-violet-300" />
-            <h3 className="text-sm font-semibold text-white">All resellers</h3>
-            <span className="text-[11px] text-slate-500">({visibleResellers.length})</span>
+            <KeyRound className="h-4 w-4 text-brand-fg" />
+            <h3 className="text-sm font-semibold text-ink-strong">All resellers</h3>
+            <span className="text-[11px] text-ink-4">({visibleResellers.length})</span>
           </div>
           <button
             type="button"
@@ -335,22 +415,23 @@ export function ResellersOverview({
         </div>
 
         {loading ? (
-          <div className="flex items-center gap-2 text-sm text-slate-400">
+          <div className="flex items-center gap-2 text-sm text-ink-3">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading resellers...
           </div>
         ) : visibleResellers.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-xs text-slate-500">
+          <div className="rounded-xl border border-dashed border-line-strong px-4 py-8 text-center text-xs text-ink-4">
             No resellers yet. Create a username above — pick the application it sells for.
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-white/8 bg-black/25">
+          <div className="overflow-x-auto rounded-xl border border-line bg-well">
             <table className="w-full min-w-[820px] text-left text-xs">
               <thead>
-                <tr className="border-b border-white/8 text-[10px] uppercase tracking-widest text-slate-400">
+                <tr className="border-b border-line text-[10px] uppercase tracking-widest text-ink-3">
                   <th className="w-8 px-3 py-3" />
-                  <th className="px-4 py-3">Username</th>
+                  <th className="px-4 py-3">Reseller / Key</th>
                   <th className="px-4 py-3">Application</th>
-                  <th className="px-4 py-3">Keys minted</th>
+                  <th className="px-4 py-3">Keys / Limit</th>
+                  <th className="px-4 py-3">PC Lock</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Last login</th>
                   <th className="px-4 py-3 text-right">Actions</th>
@@ -359,12 +440,12 @@ export function ResellersOverview({
               <tbody>
                 {visibleResellers.map((row) => (
                   <Fragment key={row.id}>
-                    <tr className="border-b border-white/5">
-                      <td className="px-3 py-3 text-slate-500">
+                    <tr className="border-b border-line-soft">
+                      <td className="px-3 py-3 text-ink-4">
                         <button
                           type="button"
                           onClick={() => void toggleKeys(row)}
-                          className="rounded p-1 transition hover:bg-white/5 hover:text-violet-300"
+                          className="rounded p-1 transition hover:bg-wash-3 hover:text-brand-fg"
                           title="Show keys this reseller minted"
                           aria-expanded={expandedId === row.id}
                         >
@@ -375,49 +456,88 @@ export function ResellersOverview({
                           )}
                         </button>
                       </td>
-                      <td className="px-4 py-3 font-mono text-violet-200">{row.username}</td>
                       <td className="px-4 py-3">
-                        <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[11px] text-slate-300">
+                        <div className="font-mono text-brand-fg">{row.username}</div>
+                        {row.key_preview && (
+                          <div className="mt-0.5 font-mono text-[10px] text-ink-4">
+                            {row.key_preview}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="rounded-full border border-line-strong bg-wash px-2 py-0.5 text-[11px] text-ink-2">
                           {row.application_name ?? "—"}
                         </span>
-                        <div className="mt-0.5 font-mono text-[10px] text-slate-600">
+                        <div className="mt-0.5 font-mono text-[10px] text-ink-5">
                           {row.application_app_id}
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="font-semibold text-white">{row.key_count}</span>
+                        <span className="font-semibold text-ink-strong">{row.key_count}</span>
+                        <span className="text-ink-4">
+                          {" "}
+                          / {row.max_keys !== null ? row.max_keys : "∞"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        {row.device_locked ? (
+                          <span className="rounded-full border border-cyan-2/30 bg-cyan-2/10 px-2 py-0.5 font-mono text-[10px] text-cyan-fg">
+                            Locked{row.bound_ip ? ` · ${row.bound_ip}` : ""}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-ink-4">Unbound</span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <span
                           className={cn(
                             "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase",
                             row.is_active
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                              : "border-red-500/30 bg-red-500/10 text-red-300",
+                              ? "border-emerald-2/30 bg-emerald-2/10 text-emerald-fg"
+                              : "border-red-2/30 bg-red-2/10 text-red-fg",
                           )}
                         >
                           {row.is_active ? "active" : "disabled"}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-slate-400">
+                      <td className="px-4 py-3 text-ink-3">
                         {row.last_login_at ? formatDate(row.last_login_at) : "never"}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => void handleResetPassword(row)}
-                            disabled={busyId === row.id}
-                            className="rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1 text-[11px] text-slate-300 transition hover:border-violet-500/40 hover:text-violet-200 disabled:opacity-50"
-                            title="Reset password"
+                            onClick={() => openApps(row)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-brand-2/30 bg-brand-2/10 px-2 py-1 text-[11px] text-brand-fg transition hover:bg-brand-2/20"
+                            title="Grant or revoke applications"
                           >
-                            Reset PW
+                            <LayoutGrid className="h-3 w-3" /> Apps
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleResetKey(row)}
+                            disabled={busyId === row.id}
+                            className="rounded-lg border border-line bg-wash px-2 py-1 text-[11px] text-ink-2 transition hover:border-brand-2/40 hover:text-brand-fg disabled:opacity-50"
+                            title="Generate a new login key"
+                          >
+                            Reset Key
+                          </button>
+                          {row.device_locked && (
+                            <button
+                              type="button"
+                              onClick={() => void handleUnlockDevice(row)}
+                              disabled={busyId === row.id}
+                              className="rounded-lg border border-cyan-2/30 bg-cyan-2/10 p-1.5 text-cyan-fg transition hover:bg-cyan-2/20 disabled:opacity-50"
+                              title="Unlock PC / IP binding"
+                            >
+                              <Unlock className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => void handleToggle(row)}
                             disabled={busyId === row.id}
-                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-white disabled:opacity-50"
+                            className="rounded-lg p-1.5 text-ink-3 transition hover:bg-wash-3 hover:text-ink-strong disabled:opacity-50"
                             title={row.is_active ? "Disable reseller" : "Enable reseller"}
                           >
                             <Power className="h-3.5 w-3.5" />
@@ -426,7 +546,7 @@ export function ResellersOverview({
                             type="button"
                             onClick={() => void handleDelete(row)}
                             disabled={busyId === row.id}
-                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+                            className="rounded-lg p-1.5 text-ink-3 transition hover:bg-red-2/10 hover:text-red-fg disabled:opacity-50"
                             title="Delete reseller (keys keep working)"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -435,15 +555,15 @@ export function ResellersOverview({
                       </td>
                     </tr>
                     {expandedId === row.id && (
-                      <tr className="border-b border-white/5">
+                      <tr className="border-b border-line-soft">
                         <td />
-                        <td colSpan={6} className="px-4 py-3">
+                        <td colSpan={7} className="px-4 py-3">
                           {keysLoading ? (
-                            <div className="flex items-center gap-2 text-xs text-slate-400">
+                            <div className="flex items-center gap-2 text-xs text-ink-3">
                               <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading keys...
                             </div>
                           ) : expandedKeys.length === 0 ? (
-                            <div className="text-xs text-slate-500">
+                            <div className="text-xs text-ink-4">
                               This reseller has not minted any keys yet.
                             </div>
                           ) : (
@@ -451,11 +571,11 @@ export function ResellersOverview({
                               {expandedKeys.map((key) => (
                                 <div
                                   key={key.id}
-                                  className="flex flex-wrap items-center gap-3 rounded-lg border border-white/5 bg-black/30 px-3 py-2"
+                                  className="flex flex-wrap items-center gap-3 rounded-lg border border-line-soft bg-well-2 px-3 py-2"
                                 >
                                   <KeyChips value={key.key_string} compact />
                                   {key.label && (
-                                    <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-400">
+                                    <span className="rounded-full border border-line-strong bg-wash px-2 py-0.5 text-[10px] text-ink-3">
                                       {key.label}
                                     </span>
                                   )}
@@ -463,28 +583,52 @@ export function ResellersOverview({
                                     className={cn(
                                       "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase",
                                       key.status === "active"
-                                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                                        : "border-red-500/30 bg-red-500/10 text-red-300",
+                                        ? "border-emerald-2/30 bg-emerald-2/10 text-emerald-fg"
+                                        : "border-red-2/30 bg-red-2/10 text-red-fg",
                                     )}
                                   >
                                     {key.status}
                                   </span>
-                                  <span className="text-[11px] text-slate-500">
+                                  <span className="text-[11px] text-ink-4">
                                     {key.device_limit === 0 ? "∞ devices" : `${key.device_limit} device`}
                                     {key.expires_at
                                       ? ` · till ${formatDate(key.expires_at)}`
                                       : " · lifetime"}
                                   </span>
-                                  <span className="text-[11px] text-slate-600">
+                                  <span className="text-[11px] text-ink-5">
                                     minted {formatDate(key.created_at)}
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => void copy(key.key_string, "Key copied")}
-                                    className="ml-auto inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1 text-[11px] text-slate-300 transition hover:border-violet-500/40 hover:text-violet-200"
-                                  >
-                                    <Copy className="h-3 w-3" /> Copy
-                                  </button>
+                                  <div className="ml-auto inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => void copy(key.key_string, "Key copied")}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-line bg-wash px-2 py-1 text-[11px] text-ink-2 transition hover:border-brand-2/40 hover:text-brand-fg"
+                                    >
+                                      <Copy className="h-3 w-3" /> Copy
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyKeyId === key.id}
+                                      onClick={() => void handleKeyToggle(row, key)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-line bg-wash px-2 py-1 text-[11px] text-amber-fg transition hover:border-amber-2/40 hover:bg-amber-2/10 disabled:opacity-50"
+                                      title={key.status === "active" ? "Pause key" : "Resume key"}
+                                    >
+                                      {key.status === "active" ? (
+                                        <><Pause className="h-3 w-3" /> Pause</>
+                                      ) : (
+                                        <><Play className="h-3 w-3" /> Resume</>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyKeyId === key.id}
+                                      onClick={() => void handleKeyDelete(row, key)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-line bg-wash px-2 py-1 text-[11px] text-red-fg transition hover:border-red-2/40 hover:bg-red-2/10 disabled:opacity-50"
+                                      title="Delete key"
+                                    >
+                                      <Trash2 className="h-3 w-3" /> Delete
+                                    </button>
+                                  </div>
                                 </div>
                               ))}
                             </div>
@@ -499,6 +643,76 @@ export function ResellersOverview({
           </div>
         )}
       </div>
+
+      {/* ── Application permissions ─────────────────────────── */}
+      {appsFor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--c-overlay-strong)] p-4">
+          <div className="glass w-full max-w-lg rounded-2xl p-6">
+            <div className="mb-1 flex items-center gap-2">
+              <LayoutGrid className="h-4 w-4 text-brand-fg" />
+              <h3 className="text-sm font-semibold text-ink-strong">Application access</h3>
+            </div>
+            <p className="mb-4 text-xs text-ink-3">
+              Choose which applications <span className="font-mono text-brand-fg">{appsFor.username}</span> may
+              open and mint keys for. Works for apps created later too — come back and tick them here.
+            </p>
+            <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-xl border border-line bg-well p-2">
+              {applications.map((app) => {
+                const primary = appsFor.application_app_id === app.app_id;
+                const checked = selectedApps.includes(app.app_id);
+                return (
+                  <label
+                    key={app.id}
+                    className={cn(
+                      "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-xs transition",
+                      checked ? "bg-brand-2/10 text-ink-strong" : "text-ink-2 hover:bg-wash-3",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={primary}
+                      onChange={(event) =>
+                        setSelectedApps((current) =>
+                          event.target.checked
+                            ? [...current, app.app_id]
+                            : current.filter((id) => id !== app.app_id),
+                        )
+                      }
+                      className="h-3.5 w-3.5 accent-[var(--c-brand)]"
+                    />
+                    <span className="flex-1">{app.name}</span>
+                    <span className="font-mono text-[10px] text-ink-4">{app.app_id}</span>
+                    {primary && (
+                      <span className="rounded-full border border-brand-2/30 bg-brand-2/10 px-2 py-0.5 text-[9px] font-semibold uppercase text-brand-fg">
+                        primary
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAppsFor(null)}
+                className="btn-secondary rounded-xl px-3 py-2 text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveApps()}
+                disabled={savingApps}
+                className="btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium"
+              >
+                {savingApps ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                Save permissions
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

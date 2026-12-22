@@ -26,7 +26,7 @@ export function KeyChips({
 
   if (!COMPACT_KEY.test(value)) {
     return (
-      <span className={cn("font-mono tracking-wide text-slate-200", className)}>{value}</span>
+      <span className={cn("font-mono tracking-wide text-ink", className)}>{value}</span>
     );
   }
 
@@ -38,8 +38,8 @@ export function KeyChips({
           className={cn(
             "inline-flex h-6 w-6 items-center justify-center rounded-md border font-mono text-[11px] font-semibold uppercase",
             compact
-              ? "border-white/10 bg-black/40 text-slate-300"
-              : "border-violet-500/30 bg-violet-500/10 text-violet-200",
+              ? "border-line bg-well-3 text-ink-2"
+              : "border-brand-2/30 bg-brand-2/10 text-brand-fg",
           )}
         >
           {char}
@@ -72,10 +72,10 @@ export function KeyChipsCopy({
       <button
         type="button"
         onClick={() => void handleCopy()}
-        className="rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-slate-400 transition hover:border-violet-500/40 hover:text-violet-300"
+        className="rounded-lg border border-line bg-wash p-1.5 text-ink-3 transition hover:border-brand-2/45 hover:text-brand-fg"
         title="Copy key"
       >
-        {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
+        {copied ? <Check className="h-3.5 w-3.5 text-emerald-fg" /> : <Copy className="h-3.5 w-3.5" />}
       </button>
     </span>
   );
@@ -175,7 +175,7 @@ export function KeyChipInput({
             onKeyDown={(event) => handleKeyDown(index, event)}
             onPaste={handlePaste}
             onFocus={(event) => event.currentTarget.select()}
-            className="h-8 w-8 rounded-lg border border-white/10 bg-black/40 text-center font-mono text-sm font-semibold uppercase text-violet-200 outline-none transition focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/40 disabled:opacity-50"
+            className="h-8 w-8 rounded-lg border border-line bg-well-3 text-center font-mono text-sm font-semibold uppercase text-brand-fg-strong outline-none transition focus:border-brand/60 focus:ring-1 focus:ring-brand/40 disabled:opacity-50"
             aria-label={`Key character ${index + 1}`}
           />
         );

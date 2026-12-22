@@ -214,20 +214,20 @@ export function KeysPanel({
       <div className="glass rounded-2xl p-6">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/25 to-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/25">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-2/25 to-cyan-2/20 text-cyan-fg ring-1 ring-cyan-2/25">
               <KeyRound className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-white">Generate License Key</h2>
-              <p className="text-xs text-slate-400">
-                Create single-device HWID keys or <strong className="text-cyan-300">∞ Unlimited</strong>{" "}
+              <h2 className="text-base font-semibold text-ink-strong">Generate License Key</h2>
+              <p className="text-xs text-ink-3">
+                Create single-device HWID keys or <strong className="text-cyan-fg">∞ Unlimited</strong>{" "}
                 multi-login keys usable across any number of PCs.
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-slate-300">
+                <span className="rounded-full border border-line-strong bg-wash px-2 py-0.5 text-ink-2">
                   Total keys · {keys.length}
                 </span>
-                <span className="rounded-full border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 text-violet-200">
+                <span className="rounded-full border border-brand-2/25 bg-brand-2/10 px-2 py-0.5 text-brand-fg">
                   This app · {selectedAppKeyCount}
                 </span>
               </div>
@@ -249,9 +249,9 @@ export function KeysPanel({
                   "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition",
                   form.device_limit === preset.value
                     ? preset.value === 0
-                      ? "border-cyan-500/50 bg-cyan-500/18 text-cyan-200"
-                      : "border-violet-500/50 bg-violet-500/18 text-white"
-                    : "border-white/10 bg-white/[0.02] text-slate-400 hover:text-slate-200",
+                      ? "border-cyan-2/50 bg-cyan-2/18 text-cyan-fg"
+                      : "border-brand-2/50 bg-brand-2/18 text-ink-strong"
+                    : "border-line-strong bg-wash text-ink-3 hover:text-ink",
                 )}
               >
                 {preset.value === 0 && <InfinityIcon className="h-3.5 w-3.5" />}
@@ -263,7 +263,7 @@ export function KeysPanel({
 
         <form onSubmit={handleGenerate} className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
           <div className="xl:col-span-2">
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">Application</label>
+            <label className="mb-1.5 block text-xs font-medium text-ink-2">Application</label>
             <select
               className="input-field"
               value={form.application_id}
@@ -281,7 +281,7 @@ export function KeysPanel({
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">Expiration</label>
+            <label className="mb-1.5 block text-xs font-medium text-ink-2">Expiration</label>
             <select
               className="input-field"
               value={form.duration}
@@ -300,7 +300,7 @@ export function KeysPanel({
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
+            <label className="mb-1.5 block text-xs font-medium text-ink-2">
               Device Limit (0 = ∞)
             </label>
             <input
@@ -315,7 +315,7 @@ export function KeysPanel({
             />
           </div>
           <div className="xl:col-span-2">
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">Label & Action</label>
+            <label className="mb-1.5 block text-xs font-medium text-ink-2">Label & Action</label>
             <div className="flex gap-2">
               <input
                 className="input-field"
@@ -336,22 +336,22 @@ export function KeysPanel({
           </div>
         </form>
 
-        <div className="mt-4 grid gap-4 rounded-xl border border-white/8 bg-black/25 p-4 lg:grid-cols-[auto_auto_1fr] lg:items-center lg:gap-6">
+        <div className="mt-4 grid gap-4 rounded-xl border border-line bg-well p-4 lg:grid-cols-[auto_auto_1fr] lg:items-center lg:gap-6">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
+            <label className="mb-1.5 block text-xs font-medium text-ink-2">
               Custom Key (optional)
             </label>
             <KeyChipInput
               value={form.custom_key}
               onChange={(value) => setForm((current) => ({ ...current, custom_key: value }))}
             />
-            <p className="mt-1.5 text-[11px] text-slate-500">
+            <p className="mt-1.5 text-[11px] text-ink-4">
               Type your own 8 hex characters, or leave it empty for a generated key.
             </p>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">How Many Keys</label>
+            <label className="mb-1.5 block text-xs font-medium text-ink-2">How Many Keys</label>
             <input
               type="number"
               min={1}
@@ -365,15 +365,15 @@ export function KeysPanel({
                 }))
               }
             />
-            <p className="mt-1.5 text-[11px] text-slate-500">1 - 25 keys per click.</p>
+            <p className="mt-1.5 text-[11px] text-ink-4">1 - 25 keys per click.</p>
           </div>
 
           <div className="lg:text-right">
-            <div className="text-xs text-slate-400">Keys created next</div>
-            <div className="mt-0.5 text-2xl font-semibold text-white">
+            <div className="text-xs text-ink-3">Keys created next</div>
+            <div className="mt-0.5 text-2xl font-semibold text-ink-strong">
               {Math.max(1, Math.min(25, Number(form.quantity) || 1))}
             </div>
-            <div className="text-[11px] text-slate-500">
+            <div className="text-[11px] text-ink-4">
               {form.custom_key.length === 8 ? "custom + generated" : "generated"}
             </div>
           </div>
@@ -381,15 +381,15 @@ export function KeysPanel({
       </div>
 
       {newKey && (
-        <div className="glass animate-fade-in flex flex-col gap-3 rounded-2xl border-emerald-500/35 p-5">
+        <div className="glass animate-fade-in flex flex-col gap-3 rounded-2xl border-emerald-2/35 p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-emerald-300">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-emerald-fg">
                 {newKeys.length > 1
                   ? `${newKeys.length} license keys generated`
                   : "New license key generated"}
                 {newKey.unlimited && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/35 bg-cyan-500/15 px-2 py-0.5 text-[10px] text-cyan-200">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-cyan-2/35 bg-cyan-2/15 px-2 py-0.5 text-[10px] text-cyan-fg">
                     <InfinityIcon className="h-3 w-3" /> Unlimited Logins
                   </span>
                 )}
@@ -403,17 +403,17 @@ export function KeysPanel({
               onClick={() => void handleCopyNewKey()}
               className="btn-secondary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm"
             >
-              {copiedKey ? <Check className="h-4 w-4 text-emerald-300" /> : <Copy className="h-4 w-4" />}
+              {copiedKey ? <Check className="h-4 w-4 text-emerald-fg" /> : <Copy className="h-4 w-4" />}
               {copiedKey ? "Copied" : "Copy Key"}
             </button>
           </div>
 
           {newKeys.length > 1 && (
-            <div className="grid gap-2 border-t border-white/8 pt-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-2 border-t border-line pt-3 sm:grid-cols-2 xl:grid-cols-3">
               {newKeys.map((key) => (
                 <div
                   key={key.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-white/8 bg-black/30 px-3 py-2"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-line bg-well-2 px-3 py-2"
                 >
                   <KeyChips value={key.key_string} compact />
                   <button
@@ -423,7 +423,7 @@ export function KeysPanel({
                         ok ? success("Key copied") : toastError("Copy failed"),
                       )
                     }
-                    className="rounded p-1 text-slate-500 transition hover:text-cyan-300"
+                    className="rounded p-1 text-ink-4 transition hover:text-cyan-fg"
                     title="Copy key"
                   >
                     <Copy className="h-3.5 w-3.5" />
@@ -436,14 +436,14 @@ export function KeysPanel({
       )}
 
       {convertedKeys.length > 0 && (
-        <div className="glass animate-fade-in flex flex-col gap-3 rounded-2xl border-amber-500/35 p-5">
+        <div className="glass animate-fade-in flex flex-col gap-3 rounded-2xl border-amber-2/35 p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-widest text-amber-300">
+              <div className="text-xs font-semibold uppercase tracking-widest text-amber-fg">
                 {convertedKeys.length} old AKSH key{convertedKeys.length === 1 ? "" : "s"} converted —
                 share these new keys
               </div>
-              <p className="mt-1.5 text-[11px] text-slate-400">
+              <p className="mt-1.5 text-[11px] text-ink-3">
                 The old AKSH-XXXX-XXXX-XXXX-XXXX strings no longer work. Send each user their new
                 key.
               </p>
@@ -465,15 +465,15 @@ export function KeysPanel({
               </button>
             </div>
           </div>
-          <div className="grid gap-2 border-t border-white/8 pt-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-2 border-t border-line pt-3 sm:grid-cols-2 xl:grid-cols-3">
             {convertedKeys.map((key) => (
               <div
                 key={key.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-white/8 bg-black/30 px-3 py-2"
+                className="flex items-center justify-between gap-2 rounded-lg border border-line bg-well-2 px-3 py-2"
               >
                 <div className="min-w-0">
                   <KeyChips value={key.key_string} compact />
-                  <div className="mt-1 truncate text-[10px] text-slate-500">
+                  <div className="mt-1 truncate text-[10px] text-ink-4">
                     {key.application_name ?? key.label ?? ""}
                   </div>
                 </div>
@@ -484,7 +484,7 @@ export function KeysPanel({
                       ok ? success("Key copied") : toastError("Copy failed"),
                     )
                   }
-                  className="rounded p-1 text-slate-500 transition hover:text-cyan-300"
+                  className="rounded p-1 text-ink-4 transition hover:text-cyan-fg"
                   title="Copy key"
                 >
                   <Copy className="h-3.5 w-3.5" />
@@ -498,20 +498,20 @@ export function KeysPanel({
       <div className="glass rounded-2xl p-6">
         <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h3 className="text-base font-semibold text-white">
+            <h3 className="text-base font-semibold text-ink-strong">
               License Keys{" "}
-              <span className="ml-1.5 rounded-full bg-white/8 px-2 py-0.5 text-xs font-normal text-slate-300">
+              <span className="ml-1.5 rounded-full bg-wash-4 px-2 py-0.5 text-xs font-normal text-ink-2">
                 {visibleKeys.length}
               </span>
             </h3>
-            <p className="mt-1 text-xs text-slate-400">
-              Click the <InfinityIcon className="inline h-3.5 w-3.5 text-cyan-300" /> button on any
+            <p className="mt-1 text-xs text-ink-3">
+              Click the <InfinityIcon className="inline h-3.5 w-3.5 text-cyan-fg" /> button on any
               key to toggle unlimited multi-device logins.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative min-w-[200px] flex-1 sm:flex-initial">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
               <input
                 className="input-field pl-9 text-xs"
                 placeholder="Search key or label..."
@@ -552,9 +552,9 @@ export function KeysPanel({
                 "rounded-lg border px-3 py-1.5 text-xs font-medium transition",
                 statusFilter === item.id
                   ? item.id === "unlimited"
-                    ? "border-cyan-500/45 bg-cyan-500/15 text-cyan-200"
-                    : "border-violet-500/40 bg-violet-500/15 text-white"
-                  : "border-white/8 bg-white/[0.02] text-slate-400 hover:text-slate-200",
+                    ? "border-cyan-2/45 bg-cyan-2/15 text-cyan-fg"
+                    : "border-brand-2/40 bg-brand-2/15 text-ink-strong"
+                  : "border-line bg-wash text-ink-3 hover:text-ink",
               )}
             >
               {item.label}
@@ -563,9 +563,9 @@ export function KeysPanel({
         </div>
 
         {legacyKeys.length > 0 && (
-          <div className="mb-4 flex flex-col gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="text-xs leading-relaxed text-amber-200/90">
-              <strong className="text-amber-100">
+          <div className="mb-4 flex flex-col gap-3 rounded-xl border border-amber-2/30 bg-amber-2/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-xs leading-relaxed text-amber-fg">
+              <strong className="text-amber-fg-strong">
                 {legacyKeys.length} old AKSH key{legacyKeys.length === 1 ? "" : "s"}
               </strong>{" "}
               still use the long format. Convert to short 8-char keys — the old string stops
@@ -590,7 +590,7 @@ export function KeysPanel({
         )}
 
         {loading ? (
-          <div className="flex items-center gap-2 py-8 text-sm text-slate-400">
+          <div className="flex items-center gap-2 py-8 text-sm text-ink-3">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading keys...
           </div>
         ) : (

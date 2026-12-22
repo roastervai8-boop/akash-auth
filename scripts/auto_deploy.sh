@@ -61,9 +61,22 @@ DEPLOY_ID="$(node -e 'const j=require("./deploy.json");process.stdout.write(j.de
 netlify api restoreSiteDeploy --data "{\"site_id\":\"$SITE_ID\",\"deploy_id\":\"$DEPLOY_ID\"}" >/dev/null
 netlify api lockDeploy --data "{\"deploy_id\":\"$DEPLOY_ID\"}" >/dev/null
 
-curl -fsS "https://akash-auth.netlify.app/" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>process.exit(d.includes(process.argv[1])?0:1))' "$VERSION" || {
-  echo "deploy verification failed" >&2
-  exit 1
-}
+node - <<'NODE' || { echo "deploy verification failed" >&2; exit 1; }
+const VERSION = process.argv[2];
+const API_HOST = process.argv[3];
+(async () => {
+  const html = await (await fetch("https://akash-auth.netlify.app/")).text();
+  if (!html.includes(VERSION)) throw new Error("version not live");
+  const scripts = [...html.matchAll(/src="(\/_next\/static\/[^"]+\.js)"/g)].map((m) => m[1]);
+  let api = "none";
+  for (const s of scripts) {
+    const code = await (await fetch("https://akash-auth.netlify.app" + s)).text();
+    if (code.includes(API_HOST)) api = "ok";
+  }
+  if (api !== "ok") throw new Error("live bundle points at the wrong API");
+  console.log("verified: version " + VERSION + ", API " + API_HOST);
+})().catch((e) => { console.error(e.message); process.exit(1); });
+NODE
+"$VERSION" "$API_URL"
 
 echo "Live: https://akash-auth.netlify.app (v$VERSION)"

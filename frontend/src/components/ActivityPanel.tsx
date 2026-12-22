@@ -14,14 +14,14 @@ const CONFIG = {
     description: "Every key login attempt — username, PC name, platform, key, IP, and outcome.",
     icon: LogIn,
     empty: "No key logins recorded yet. Log in from your app and entries will appear here.",
-    iconTone: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/25",
+    iconTone: "bg-emerald-2/15 text-emerald-fg ring-emerald-2/25",
   },
   runs: {
     title: "Run Details",
     description: "EXE startup checks and live session scans — PC name, app version, and IP.",
     icon: Monitor,
     empty: "No app runs recorded yet. Launch your EXE and check-ins will appear here.",
-    iconTone: "bg-cyan-500/15 text-cyan-300 ring-cyan-500/25",
+    iconTone: "bg-cyan-2/15 text-cyan-fg ring-cyan-2/25",
   },
 } as const;
 
@@ -43,11 +43,11 @@ function detailBool(row: AuditLogRecord, key: string): boolean | null {
 function columnsFor(kind: Kind): Column[] {
   const time: Column = {
     header: "Time",
-    render: (row) => <span className="whitespace-nowrap text-slate-400">{formatDate(row.created_at)}</span>,
+    render: (row) => <span className="whitespace-nowrap text-ink-3">{formatDate(row.created_at)}</span>,
   };
   const ip: Column = {
     header: "IP Address",
-    render: (row) => <span className="font-mono text-slate-300">{row.ip_address ?? "—"}</span>,
+    render: (row) => <span className="font-mono text-ink-2">{row.ip_address ?? "—"}</span>,
   };
   const device: Column = {
     header: "PC / Device",
@@ -55,9 +55,9 @@ function columnsFor(kind: Kind): Column[] {
       const ua = detailString(row, "user_agent");
       return (
         <div className="max-w-[210px]">
-          <div className="truncate font-mono text-slate-200">{detailString(row, "device_id") ?? "—"}</div>
+          <div className="truncate font-mono text-ink">{detailString(row, "device_id") ?? "—"}</div>
           {ua && (
-            <div className="truncate text-[10px] text-slate-600" title={ua}>
+            <div className="truncate text-[10px] text-ink-5" title={ua}>
               {ua}
             </div>
           )}
@@ -68,7 +68,7 @@ function columnsFor(kind: Kind): Column[] {
   const platform: Column = {
     header: "Platform",
     render: (row) => (
-      <span className="capitalize text-slate-300">{detailString(row, "platform") ?? "—"}</span>
+      <span className="capitalize text-ink-2">{detailString(row, "platform") ?? "—"}</span>
     ),
   };
 
@@ -83,8 +83,8 @@ function columnsFor(kind: Kind): Column[] {
             className={cn(
               "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium",
               ok
-                ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
-                : "border-red-500/30 bg-red-500/12 text-red-300",
+                ? "border-emerald-2/30 bg-emerald-2/12 text-emerald-fg"
+                : "border-red-2/30 bg-red-2/12 text-red-fg",
             )}
           >
             <Shield className="h-2.5 w-2.5" />
@@ -96,7 +96,7 @@ function columnsFor(kind: Kind): Column[] {
     const username: Column = {
       header: "Username",
       render: (row) => (
-        <span className="font-medium text-slate-200">{detailString(row, "username") ?? "—"}</span>
+        <span className="font-medium text-ink">{detailString(row, "username") ?? "—"}</span>
       ),
     };
     const key: Column = {
@@ -106,8 +106,8 @@ function columnsFor(kind: Kind): Column[] {
         const masked = detailString(row, "key_masked");
         return (
           <div className="max-w-[190px]">
-            {label && <div className="truncate text-slate-300">{label}</div>}
-            <div className={cn("truncate font-mono text-[10px]", label ? "text-slate-500" : "text-slate-300")}>
+            {label && <div className="truncate text-ink-2">{label}</div>}
+            <div className={cn("truncate font-mono text-[10px]", label ? "text-ink-4" : "text-ink-2")}>
               {masked ?? "—"}
             </div>
           </div>
@@ -117,7 +117,7 @@ function columnsFor(kind: Kind): Column[] {
     const version: Column = {
       header: "Version",
       render: (row) => (
-        <span className="font-mono text-slate-400">{detailString(row, "app_version") ?? "—"}</span>
+        <span className="font-mono text-ink-3">{detailString(row, "app_version") ?? "—"}</span>
       ),
     };
     return [time, status, username, device, platform, key, version, ip];
@@ -132,8 +132,8 @@ function columnsFor(kind: Kind): Column[] {
           className={cn(
             "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-medium",
             isHeartbeat
-              ? "border-violet-500/30 bg-violet-500/12 text-violet-200"
-              : "border-cyan-500/30 bg-cyan-500/12 text-cyan-300",
+              ? "border-brand-2/30 bg-brand-2/12 text-brand-fg"
+              : "border-cyan-2/30 bg-cyan-2/12 text-cyan-fg",
           )}
         >
           {isHeartbeat ? "Live scan" : "Startup"}
@@ -148,8 +148,8 @@ function columnsFor(kind: Kind): Column[] {
       const version = detailString(row, "app_version");
       return (
         <div className="max-w-[190px]">
-          <div className="truncate text-slate-200">{name ?? "—"}</div>
-          {version && <div className="font-mono text-[10px] text-slate-500">v{version}</div>}
+          <div className="truncate text-ink">{name ?? "—"}</div>
+          {version && <div className="font-mono text-[10px] text-ink-4">v{version}</div>}
         </div>
       );
     },
@@ -165,8 +165,8 @@ function columnsFor(kind: Kind): Column[] {
           className={cn(
             "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium",
             ok
-              ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
-              : "border-red-500/30 bg-red-500/12 text-red-300",
+              ? "border-emerald-2/30 bg-emerald-2/12 text-emerald-fg"
+              : "border-red-2/30 bg-red-2/12 text-red-fg",
           )}
         >
           <Shield className="h-2.5 w-2.5" />
@@ -227,8 +227,8 @@ export function ActivityPanel({
             <Icon className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-white">{cfg.title}</h2>
-            <p className="text-xs text-slate-400">{cfg.description}</p>
+            <h2 className="text-base font-semibold text-ink-strong">{cfg.title}</h2>
+            <p className="text-xs text-ink-3">{cfg.description}</p>
           </div>
         </div>
         <button
@@ -241,18 +241,18 @@ export function ActivityPanel({
       </div>
 
       {loading ? (
-        <div className="flex items-center gap-2 py-10 text-sm text-slate-400">
+        <div className="flex items-center gap-2 py-10 text-sm text-ink-3">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading {cfg.title.toLowerCase()}...
         </div>
       ) : visibleRows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-white/10 px-4 py-10 text-center text-sm text-slate-500">
+        <div className="rounded-xl border border-dashed border-line-strong px-4 py-10 text-center text-sm text-ink-4">
           {applicationId ? "No activity for the selected application yet." : cfg.empty}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-white/8 bg-black/25">
+        <div className="overflow-x-auto rounded-xl border border-line bg-well">
           <table className="w-full min-w-[980px] text-left text-xs">
             <thead>
-              <tr className="border-b border-white/8 bg-white/[0.02] text-[10px] uppercase tracking-widest text-slate-400">
+              <tr className="border-b border-line bg-wash text-[10px] uppercase tracking-widest text-ink-3">
                 {columns.map((column) => (
                   <th key={column.header} className="px-4 py-3">
                     {column.header}
@@ -262,7 +262,7 @@ export function ActivityPanel({
             </thead>
             <tbody>
               {visibleRows.map((row) => (
-                <tr key={row.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
+                <tr key={row.id} className="border-b border-line-soft last:border-0 hover:bg-wash">
                   {columns.map((column) => (
                     <td key={column.header} className="px-4 py-3 align-top">
                       {column.render(row)}

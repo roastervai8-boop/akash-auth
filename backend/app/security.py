@@ -226,6 +226,36 @@ def generate_reseller_password() -> str:
     return secrets.token_urlsafe(10)
 
 
+def generate_reseller_login_key() -> str:
+    """Auto-minted reseller login key: RSL-XXXXXX-XXXXXX-XXXXXX."""
+    return (
+        f"RSL-{secrets.token_hex(3).upper()}"
+        f"-{secrets.token_hex(3).upper()}"
+        f"-{secrets.token_hex(3).upper()}"
+    )
+
+
+def normalize_reseller_login_key(key: str) -> str:
+    return (key or "").strip().upper()
+
+
+def hash_reseller_login_key(key: str) -> str:
+    """Deterministic keyed HMAC-SHA256 for O(1) reseller login key lookup."""
+    normalized = normalize_reseller_login_key(key)
+    return hmac.new(
+        settings.jwt_secret.encode("utf-8"),
+        f"reseller-key:{normalized}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def reseller_key_preview(key: str) -> str:
+    normalized = normalize_reseller_login_key(key)
+    if len(normalized) <= 12:
+        return normalized
+    return f"{normalized[:8]}...{normalized[-4:]}"
+
+
 def is_compact_key(key_string: str) -> bool:
     """True when the value is a compact 8-char hex key (case-insensitive)."""
     return bool(_COMPACT_KEY_PATTERN.fullmatch((key_string or "").strip().lower()))

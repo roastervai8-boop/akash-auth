@@ -1,5 +1,6 @@
 """Authenticated admin management endpoints."""
 
+import secrets
 import time
 from typing import Any
 from uuid import UUID
@@ -32,6 +33,7 @@ from app.models import (
     KeyStatus,
     LicenseKey,
     Reseller,
+    ResellerApplication,
     Session,
     SessionStatus,
 )
@@ -53,6 +55,7 @@ from app.schemas import (
     PageBuilderRequest,
     PageBuilderResponse,
     PageBuilderSnippet,
+    ResellerAppGrant,
     ResellerCreate,
     ResellerCreatedOut,
     ResellerOut,
@@ -66,8 +69,11 @@ from app.security import (
     derive_signing_public_key_hex,
     generate_app_id,
     generate_key_string,
+    generate_reseller_login_key,
     generate_reseller_password,
     hash_password,
+    hash_reseller_login_key,
+    reseller_key_preview,
     verify_auth_signature,
 )
 from app.service import (
@@ -771,22 +777,79 @@ async def _find_reseller(db: AsyncSession, reseller_id: str) -> Reseller | None:
     return await db.get(Reseller, uuid_value)
 
 
-def _reseller_out(
+async def _granted_apps(db: AsyncSession, reseller: Reseller) -> list[Application]:
+    """Applications this reseller may open, primary first, then by name."""
+    result = await db.execute(
+        select(Application)
+        .join(ResellerApplication, ResellerApplication.application_id == Application.id)
+        .where(ResellerApplication.reseller_id == reseller.id)
+        .order_by(Application.name)
+    )
+    apps = list(result.scalars().all())
+    ordered = [app for app in apps if app.id == reseller.application_id]
+    ordered.extend(app for app in apps if app.id != reseller.application_id)
+    return ordered
+
+
+def _grant_list(reseller: Reseller, apps: list[Application]) -> list[ResellerAppGrant]:
+    return [
+        ResellerAppGrant(
+            app_id=app.app_id,
+            name=app.name,
+            is_primary=app.id == reseller.application_id,
+        )
+        for app in apps
+    ]
+
+
+async def _set_granted_apps(
+    db: AsyncSession,
+    reseller: Reseller,
+    apps: list[Application],
+) -> None:
+    """Replace the grant set. Never leaves a reseller with zero access."""
+    if not apps:
+        raise HTTPException(status_code=400, detail="At least one application is required")
+    ids = {app.id for app in apps}
+    if reseller.application_id not in ids:
+        reseller.application_id = apps[0].id
+    await db.execute(
+        delete(ResellerApplication).where(ResellerApplication.reseller_id == reseller.id)
+    )
+    for app_id in ids:
+        db.add(ResellerApplication(reseller_id=reseller.id, application_id=app_id))
+
+
+async def _reseller_out(
+    db: AsyncSession,
     reseller: Reseller,
     app: Application | None,
     key_count: int,
     password: str | None = None,
+    login_key: str | None = None,
 ) -> ResellerCreatedOut:
+    apps = await _granted_apps(db, reseller)
+    grants = _grant_list(reseller, apps)
+    if not grants and app:
+        grants = [
+            ResellerAppGrant(app_id=app.app_id, name=app.name, is_primary=True)
+        ]
     return ResellerCreatedOut(
         id=str(reseller.id),
         username=reseller.username,
         application_app_id=app.app_id if app else None,
         application_name=app.name if app else None,
+        applications=grants,
+        key_preview=reseller.key_preview,
+        max_keys=reseller.max_keys,
         is_active=reseller.is_active,
+        device_locked=bool(reseller.bound_device_id),
+        bound_ip=reseller.bound_ip,
         created_at=reseller.created_at,
         last_login_at=reseller.last_login_at,
         key_count=key_count,
         password=password,
+        login_key=login_key,
     )
 
 
@@ -804,30 +867,41 @@ async def create_reseller(
     db: AsyncSession = Depends(get_db),
     admin: Admin = Depends(require_admin),
 ) -> ResellerCreatedOut:
-    """Create a reseller username for one application.
+    """Create a reseller key (and optional username) for one application.
 
-    The password is generated server-side when not supplied and returned
-    exactly once — only its Argon2 hash is ever stored.
+    A login key is always minted server-side and returned once; only its
+    keyed HMAC hash is stored for O(1) lookup.
     """
     app = await find_application(db, payload.application_id)
     if app is None:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    existing = await db.execute(
-        select(Reseller.id).where(Reseller.username == payload.username)
-    )
-    if existing.scalar_one_or_none() is not None:
-        raise HTTPException(status_code=409, detail="That username is already taken")
+    username = payload.username
+    if not username:
+        username = f"reseller-{secrets.token_hex(4)}"
+    else:
+        existing = await db.execute(
+            select(Reseller.id).where(Reseller.username == username)
+        )
+        if existing.scalar_one_or_none() is not None:
+            raise HTTPException(status_code=409, detail="That username is already taken")
 
     password = payload.password or generate_reseller_password()
+    login_key = generate_reseller_login_key()
+    max_keys = payload.max_keys if payload.max_keys and payload.max_keys > 0 else None
+
     reseller = Reseller(
-        username=payload.username,
+        username=username,
         password_hash=hash_password(password),
+        key_lookup_hash=hash_reseller_login_key(login_key),
+        key_preview=reseller_key_preview(login_key),
+        max_keys=max_keys,
         application_id=app.id,
         created_by=admin.id,
     )
     db.add(reseller)
     await db.flush()
+    db.add(ResellerApplication(reseller_id=reseller.id, application_id=app.id))
 
     await log_audit(
         db,
@@ -836,6 +910,7 @@ async def create_reseller(
         target_id=reseller.username,
         details={
             "application_id": app.app_id,
+            "max_keys": max_keys,
             "generated_password": payload.password is None,
         },
         request=request,
@@ -843,7 +918,7 @@ async def create_reseller(
     )
     await db.commit()
 
-    return _reseller_out(reseller, app, 0, password=password)
+    return await _reseller_out(db, reseller, app, 0, password=password, login_key=login_key)
 
 
 @router.get("/resellers", response_model=list[ResellerOut])
@@ -883,6 +958,18 @@ async def list_resellers(
         ).all()
     )
 
+    grant_rows = (
+        await db.execute(
+            select(ResellerApplication.reseller_id, Application)
+            .join(Application, Application.id == ResellerApplication.application_id)
+            .where(ResellerApplication.reseller_id.in_({r.id for r in resellers}))
+            .order_by(Application.name)
+        )
+    ).all()
+    grants_by_reseller: dict[UUID, list[Application]] = {}
+    for reseller_id, application in grant_rows:
+        grants_by_reseller.setdefault(reseller_id, []).append(application)
+
     return [
         ResellerOut(
             id=str(reseller.id),
@@ -891,13 +978,152 @@ async def list_resellers(
                                 if reseller.application_id in app_rows else None),
             application_name=(app_rows[reseller.application_id].name
                               if reseller.application_id in app_rows else None),
+            applications=_grant_list(reseller, grants_by_reseller.get(reseller.id, [])),
+            key_preview=reseller.key_preview,
+            max_keys=reseller.max_keys,
             is_active=reseller.is_active,
+            device_locked=bool(reseller.bound_device_id),
+            bound_ip=reseller.bound_ip,
             created_at=reseller.created_at,
             last_login_at=reseller.last_login_at,
             key_count=int(counts.get(reseller.id, 0)),
         )
         for reseller in resellers
     ]
+
+
+@router.get("/resellers/{reseller_id}/applications", response_model=list[ResellerAppGrant])
+async def list_reseller_applications(
+    reseller_id: str,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> list[ResellerAppGrant]:
+    """Applications this reseller is currently allowed to open."""
+    reseller = await _find_reseller(db, reseller_id)
+    if reseller is None:
+        raise HTTPException(status_code=404, detail="Reseller not found")
+    return _grant_list(reseller, await _granted_apps(db, reseller))
+
+
+@router.put("/resellers/{reseller_id}/applications", response_model=list[ResellerAppGrant])
+async def replace_reseller_applications(
+    reseller_id: str,
+    application_ids: list[str],
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> list[ResellerAppGrant]:
+    """Replace the reseller's app permissions, including newly created apps.
+
+    The primary app is always kept, so a reseller can never be locked out.
+    """
+    reseller = await _find_reseller(db, reseller_id)
+    if reseller is None:
+        raise HTTPException(status_code=404, detail="Reseller not found")
+    if not application_ids:
+        raise HTTPException(status_code=400, detail="At least one application is required")
+
+    apps: list[Application] = []
+    seen: set[str] = set()
+    for app_id in application_ids:
+        if app_id in seen:
+            continue
+        seen.add(app_id)
+        app = await find_application(db, app_id)
+        if app is None:
+            raise HTTPException(status_code=404, detail=f"Application not found: {app_id}")
+        apps.append(app)
+    if not apps:
+        raise HTTPException(status_code=400, detail="At least one application is required")
+
+    await _set_granted_apps(db, reseller, apps)
+    await log_audit(
+        db,
+        action="reseller.apps_replace",
+        target_type="reseller",
+        target_id=reseller.username,
+        details={"applications": [app.app_id for app in apps]},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return _grant_list(reseller, await _granted_apps(db, reseller))
+
+
+@router.post("/resellers/{reseller_id}/applications/{app_id}", response_model=list[ResellerAppGrant])
+async def grant_reseller_application(
+    reseller_id: str,
+    app_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> list[ResellerAppGrant]:
+    """Grant one more application to a reseller (idempotent)."""
+    reseller = await _find_reseller(db, reseller_id)
+    if reseller is None:
+        raise HTTPException(status_code=404, detail="Reseller not found")
+    app = await find_application(db, app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    existing = await db.get(
+        ResellerApplication,
+        {"reseller_id": reseller.id, "application_id": app.id},
+    )
+    if existing is None:
+        db.add(ResellerApplication(reseller_id=reseller.id, application_id=app.id))
+        await log_audit(
+            db,
+            action="reseller.app_grant",
+            target_type="reseller",
+            target_id=reseller.username,
+            details={"application_id": app.app_id},
+            request=request,
+            admin_id=admin.id,
+        )
+        await db.commit()
+    return _grant_list(reseller, await _granted_apps(db, reseller))
+
+
+@router.delete("/resellers/{reseller_id}/applications/{app_id}", response_model=list[ResellerAppGrant])
+async def revoke_reseller_application(
+    reseller_id: str,
+    app_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> list[ResellerAppGrant]:
+    """Revoke one application. The primary app and the last grant are kept."""
+    reseller = await _find_reseller(db, reseller_id)
+    if reseller is None:
+        raise HTTPException(status_code=404, detail="Reseller not found")
+    app = await find_application(db, app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+    if app.id == reseller.application_id:
+        raise HTTPException(status_code=400, detail="Cannot revoke the primary application")
+
+    grants = await _granted_apps(db, reseller)
+    if len(grants) <= 1:
+        raise HTTPException(status_code=400, detail="A reseller must keep at least one application")
+
+    await db.execute(
+        delete(ResellerApplication).where(
+            ResellerApplication.reseller_id == reseller.id,
+            ResellerApplication.application_id == app.id,
+        )
+    )
+    await log_audit(
+        db,
+        action="reseller.app_revoke",
+        target_type="reseller",
+        target_id=reseller.username,
+        details={"application_id": app.app_id},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return _grant_list(reseller, await _granted_apps(db, reseller))
 
 
 @router.patch("/resellers/{reseller_id}", response_model=ResellerCreatedOut)
@@ -908,12 +1134,7 @@ async def update_reseller(
     db: AsyncSession = Depends(get_db),
     admin: Admin = Depends(require_admin),
 ) -> ResellerCreatedOut:
-    """Toggle a reseller on/off, or reset their password.
-
-    Deactivation takes effect on the next API call: ``require_reseller``
-    re-reads ``is_active`` for every request, so a disabled reseller's
-    live token dies immediately.
-    """
+    """Toggle a reseller on/off, reset their key/password/device lock, or update max_keys."""
     reseller = await _find_reseller(db, reseller_id)
     if reseller is None:
         raise HTTPException(status_code=404, detail="Reseller not found")
@@ -921,6 +1142,41 @@ async def update_reseller(
 
     if payload.is_active is not None:
         reseller.is_active = payload.is_active
+        if not payload.is_active:
+            reseller.active_session_jti = None
+    if payload.max_keys is not None:
+        reseller.max_keys = payload.max_keys if payload.max_keys > 0 else None
+
+    if payload.application_ids is not None:
+        seen: set[str] = set()
+        apps: list[Application] = []
+        for app_id in payload.application_ids:
+            if app_id in seen:
+                continue
+            seen.add(app_id)
+            candidate = await find_application(db, app_id)
+            if candidate is None:
+                raise HTTPException(status_code=404, detail=f"Application not found: {app_id}")
+            apps.append(candidate)
+        await _set_granted_apps(db, reseller, apps)
+        app = await db.get(Application, reseller.application_id) or app
+
+    if payload.primary_application_id:
+        primary = await find_application(db, payload.primary_application_id)
+        if primary is None:
+            raise HTTPException(status_code=404, detail="Primary application not found")
+        grant = await db.get(
+            ResellerApplication,
+            {"reseller_id": reseller.id, "application_id": primary.id},
+        )
+        if grant is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Primary application must already be granted to this reseller",
+            )
+        reseller.application_id = primary.id
+        app = primary
+
     password = None
     if payload.password:
         password = payload.password
@@ -929,23 +1185,54 @@ async def update_reseller(
         password = generate_reseller_password()
         reseller.password_hash = hash_password(password)
 
+    login_key = None
+    if payload.reset_key:
+        login_key = generate_reseller_login_key()
+        reseller.key_lookup_hash = hash_reseller_login_key(login_key)
+        reseller.key_preview = reseller_key_preview(login_key)
+        reseller.active_session_jti = None
+
+    if payload.reset_device:
+        reseller.bound_device_id = None
+        reseller.bound_ip = None
+        reseller.active_session_jti = None
+
+    if (payload.reset_key or payload.reset_device or payload.is_active is False) and reseller.active_session_jti:
+        from app.antitamper import revoke_token
+        from app.deps import persist_revocation
+        import time
+
+        exp = time.time() + 86400 * 30
+        revoke_token(reseller.active_session_jti, exp)
+        await persist_revocation(db, reseller.active_session_jti, exp)
+        reseller.active_session_jti = None
+
     await log_audit(
         db,
-        action="reseller.password_reset" if password else "reseller.update",
+        action="reseller.key_reset" if login_key else ("reseller.password_reset" if password else "reseller.update"),
         target_type="reseller",
         target_id=reseller.username,
         details={
             "application_id": app.app_id if app else None,
             "is_active": reseller.is_active,
             "password_reset": bool(password),
+            "key_reset": bool(login_key),
+            "device_reset": payload.reset_device,
+            "max_keys": reseller.max_keys,
+            "applications": payload.application_ids,
         },
         request=request,
         admin_id=admin.id,
     )
     await db.commit()
 
-    return _reseller_out(
-        reseller, app, await _reseller_key_count(db, reseller.id), password=password
+    return await _reseller_out(
+        db,
+        reseller,
+        app,
+        await _reseller_key_count(db, reseller.id),
+        password=password,
+        login_key=login_key,
     )
 
 

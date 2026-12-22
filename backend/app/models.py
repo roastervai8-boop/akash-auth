@@ -105,6 +105,14 @@ class Reseller(Base):
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    key_lookup_hash: Mapped[str | None] = mapped_column(
+        String(64), unique=True, index=True, nullable=True
+    )
+    key_preview: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    max_keys: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bound_device_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    bound_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    active_session_jti: Mapped[str | None] = mapped_column(String(64), nullable=True)
     application_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("applications.id", ondelete="CASCADE"),
@@ -122,6 +130,39 @@ class Reseller(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
+    application: Mapped["Application"] = relationship()
+    # Effective app permissions. `application_id` above stays as the primary
+    # (home) app for backwards compatibility; this table is the source of
+    # truth for which applications the reseller may open and mint for.
+    app_grants: Mapped[list["ResellerApplication"]] = relationship(
+        back_populates="reseller", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class ResellerApplication(Base):
+    """One granted application for one reseller.
+
+    A reseller always keeps at least one grant. Newly created applications
+    can be granted later without touching the reseller's login key.
+    """
+
+    __tablename__ = "reseller_applications"
+
+    reseller_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("resellers.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    application_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("applications.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    reseller: Mapped["Reseller"] = relationship(back_populates="app_grants")
     application: Mapped["Application"] = relationship()
 
 

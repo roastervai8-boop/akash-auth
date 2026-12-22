@@ -47,47 +47,47 @@ export function SdkQuickstartPanel() {
     <div className="space-y-5">
       <section className="glass rounded-2xl p-6">
         <div className="mb-5 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-300 ring-1 ring-indigo-500/25">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-2/15 text-indigo-fg ring-1 ring-indigo-2/25">
             <ShieldCheck className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-white">SDK & Anti-Crack Integration</h2>
-            <p className="text-xs text-slate-400">
+            <h2 className="text-base font-semibold text-ink-strong">SDK & Anti-Crack Integration</h2>
+            <p className="text-xs text-ink-3">
               Ed25519 verification, version lock, and main-page continuous scan — served from the server, never from the bundle.
             </p>
           </div>
         </div>
 
         {loading ? (
-          <div className="flex items-center gap-2 py-6 text-sm text-slate-400">
+          <div className="flex items-center gap-2 py-6 text-sm text-ink-3">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading applications...
           </div>
         ) : (
           <div className="space-y-4">
             <div className="grid gap-3 md:grid-cols-3">
-              <div className="rounded-xl border border-white/8 bg-black/30 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
+              <div className="rounded-xl border border-line bg-well-2 p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-fg">
                   <ShieldCheck className="h-4 w-4" /> 1. Version Kill-Switch
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-3">
                   Change version on the website anytime — old <code>.exe</code> builds stop logging in
                   and exit on the next heartbeat scan.
                 </p>
               </div>
-              <div className="rounded-xl border border-white/8 bg-black/30 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-violet-300">
+              <div className="rounded-xl border border-line bg-well-2 p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-brand-fg">
                   <ShieldCheck className="h-4 w-4" /> 2. Ed25519 Proof + Nonce
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-3">
                   Client verifies server responses with <code>SIGNING_PUBLIC_KEY</code>, blocking fake
                   local servers and forged keys.
                 </p>
               </div>
-              <div className="rounded-xl border border-white/8 bg-black/30 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-cyan-300">
+              <div className="rounded-xl border border-line bg-well-2 p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-cyan-fg">
                   <ShieldCheck className="h-4 w-4" /> 3. Unlimited or HWID Keys
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-3">
                   Set <code>device_limit = 0</code> for unlimited multi-PC logins with one key, or lock
                   to 1 PC HWID.
                 </p>
@@ -95,8 +95,8 @@ export function SdkQuickstartPanel() {
             </div>
 
             {/* Anti-Crack Shield strip: live server-side guard status */}
-            <div className="flex animate-fade-in-up flex-wrap items-center gap-2 rounded-xl border border-violet-500/25 bg-violet-500/[0.06] px-4 py-3" style={{ animationDelay: "120ms" }}>
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-200">
+            <div className="flex animate-fade-in-up flex-wrap items-center gap-2 rounded-xl border border-brand-2/25 bg-brand-2/[0.06] px-4 py-3" style={{ animationDelay: "120ms" }}>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-fg">
                 <ShieldCheck className="h-4 w-4" /> Anti-Crack Shield
               </span>
               {[
@@ -111,16 +111,16 @@ export function SdkQuickstartPanel() {
               ].map((item) => (
                 <span
                   key={item.label}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 text-[11px] text-slate-300"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-well-3 px-2.5 py-1 text-[11px] text-ink-2"
                 >
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                  {item.label} <span className="text-slate-500">· {item.detail}</span>
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald" aria-hidden="true" />
+                  {item.label} <span className="text-ink-4">· {item.detail}</span>
                 </span>
               ))}
             </div>
 
             {apps.length === 0 && (
-              <div className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-slate-500">
+              <div className="rounded-xl border border-dashed border-line-strong px-4 py-8 text-center text-sm text-ink-4">
                 Create an application first to generate pre-configured integration code.
               </div>
             )}

@@ -36,7 +36,7 @@ from app.antitamper import (
 from app.audit import client_ip, log_audit, user_agent
 from app.db import get_db
 from app.deps import get_access_claims, persist_revocation, require_reseller
-from app.models import Application, KeyStatus, LicenseKey, Reseller
+from app.models import Application, KeyStatus, LicenseKey, Reseller, ResellerApplication
 from app.routers.admin import _assert_key_available, _generate_unique_key_string
 from app.schemas import (
     KeyBulkOut,
@@ -49,7 +49,9 @@ from app.schemas import (
 )
 from app.security import (
     create_reseller_token,
+    decode_access_token_full,
     hash_password,
+    hash_reseller_login_key,
     verify_login_challenge,
     verify_password,
 )
@@ -70,10 +72,12 @@ async def reseller_login(
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
     ip = client_ip(request) or "unknown"
-    username = payload.username.strip().lower()
+    raw_key = (payload.key or "").strip()
+    username = (payload.username or "").strip().lower()
+    rate_key = f"key:{hash_reseller_login_key(raw_key)[:16]}" if raw_key else username
 
     # Gate zero: fresh signed single-use challenge, same as admin login.
-    # Generic 401 so probing cannot tell a bad challenge from a bad password.
+    # Generic 401 so probing cannot tell a bad challenge from a bad key/password.
     challenge_ok = verify_login_challenge(
         payload.challenge, payload.challenge_expires_at, payload.challenge_sig
     )
@@ -84,17 +88,17 @@ async def reseller_login(
             db,
             action="reseller.challenge_rejected",
             target_type="reseller",
-            details={"username": username, "ip": ip, "user_agent": user_agent(request)},
+            details={"username": rate_key, "ip": ip, "user_agent": user_agent(request)},
             request=request,
         )
         await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid username or password",
+            detail="Invalid reseller key or credentials",
         )
     consume_nonce("login_challenge", str(payload.challenge))
 
-    remaining = lockout_remaining(username, ip)
+    remaining = lockout_remaining(rate_key, ip)
     if remaining > 0:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -103,43 +107,76 @@ async def reseller_login(
         )
 
     # Account-level slowdown: rotating IP addresses does not reset the wall.
-    delay = account_delay(username)
+    delay = account_delay(rate_key)
     if delay > 0:
         await asyncio.sleep(delay)
 
-    result = await db.execute(select(Reseller).where(Reseller.username == username))
-    reseller = result.scalar_one_or_none()
-
-    password_ok = False
-    if reseller is None or not reseller.is_active:
-        verify_password(payload.password, _DUMMY_HASH)
+    reseller: Reseller | None = None
+    auth_ok = False
+    if raw_key:
+        lookup_hash = hash_reseller_login_key(raw_key)
+        result = await db.execute(
+            select(Reseller).where(Reseller.key_lookup_hash == lookup_hash)
+        )
+        reseller = result.scalar_one_or_none()
+        auth_ok = reseller is not None and reseller.is_active
+    elif username and payload.password:
+        result = await db.execute(select(Reseller).where(Reseller.username == username))
+        reseller = result.scalar_one_or_none()
+        if reseller is None or not reseller.is_active:
+            verify_password(payload.password, _DUMMY_HASH)
+        else:
+            auth_ok = verify_password(payload.password, reseller.password_hash)
     else:
-        password_ok = verify_password(payload.password, reseller.password_hash)
+        verify_password("missing-credentials", _DUMMY_HASH)
 
-    if reseller is None or not reseller.is_active or not password_ok:
-        record_login_failure(username, ip)
+    if reseller is None or not reseller.is_active or not auth_ok:
+        record_login_failure(rate_key, ip)
         await log_audit(
             db,
             action="reseller.login_failed",
             target_type="reseller",
-            details={"username": username, "ip": ip, "user_agent": user_agent(request)},
+            details={"username": rate_key, "ip": ip, "user_agent": user_agent(request)},
             request=request,
         )
         await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid username or password",
+            detail="Invalid reseller key or credentials",
         )
 
-    clear_login_failures(username, ip)
+    # Single-PC / IP lock: bind on first login, reject other devices until admin resets.
+    device_id = (payload.device_id or "").strip() or f"ip:{ip}"
+    if reseller.bound_device_id is None:
+        reseller.bound_device_id = device_id
+        reseller.bound_ip = ip
+    elif reseller.bound_device_id != device_id:
+        await log_audit(
+            db,
+            action="reseller.device_rejected",
+            target_type="reseller",
+            target_id=str(reseller.id),
+            details={"username": reseller.username, "ip": ip, "bound_ip": reseller.bound_ip},
+            request=request,
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This reseller key is locked to another PC. Ask the admin to reset the device lock.",
+        )
+
+    clear_login_failures(rate_key, ip)
     reseller.last_login_at = datetime.now(timezone.utc)
     token = create_reseller_token(str(reseller.id))
+    claims = decode_access_token_full(token) or {}
+    if isinstance(claims.get("jti"), str):
+        reseller.active_session_jti = claims["jti"]
     await log_audit(
         db,
         action="reseller.login",
         target_type="reseller",
         target_id=str(reseller.id),
-        details={"username": username, "ip": ip, "user_agent": user_agent(request)},
+        details={"username": reseller.username, "ip": ip, "user_agent": user_agent(request)},
         request=request,
     )
     await db.commit()
@@ -172,16 +209,43 @@ async def reseller_logout(
     return {"status": "logged_out"}
 
 
+def _app_info(app: Application) -> ResellerAppInfo:
+    return ResellerAppInfo(
+        app_id=app.app_id,
+        name=app.name,
+        version=app.version,
+        enforce_version=app.enforce_version,
+        heartbeat_interval_sec=app.heartbeat_interval_sec,
+    )
+
+
+async def _granted_apps(db: AsyncSession, reseller: Reseller) -> list[Application]:
+    result = await db.execute(
+        select(Application)
+        .join(ResellerApplication, ResellerApplication.application_id == Application.id)
+        .where(ResellerApplication.reseller_id == reseller.id)
+        .order_by(Application.name)
+    )
+    apps = list(result.scalars().all())
+    if not apps:
+        primary = await db.get(Application, reseller.application_id)
+        return [primary] if primary else []
+    ordered = [app for app in apps if app.id == reseller.application_id]
+    ordered.extend(app for app in apps if app.id != reseller.application_id)
+    return ordered
+
+
 @router.get("/me", response_model=ResellerMeOut)
 async def reseller_me(
     reseller: Reseller = Depends(require_reseller),
     db: AsyncSession = Depends(get_db),
 ) -> ResellerMeOut:
-    app = await db.get(Application, reseller.application_id)
-    if app is None:
+    apps = await _granted_apps(db, reseller)
+    if not apps:
         # The application row is gone (resellers cascade with it), so this
         # session has nothing to sell for.
         raise HTTPException(status_code=404, detail="Application not found")
+    app = apps[0]
 
     totals = (
         await db.execute(
@@ -193,19 +257,21 @@ async def reseller_me(
         )
     ).one()
 
+    total_keys = int(totals[0] or 0)
+    remaining_keys = (
+        max(0, reseller.max_keys - total_keys) if reseller.max_keys is not None else None
+    )
+
     return ResellerMeOut(
         id=str(reseller.id),
         username=reseller.username,
-        application=ResellerAppInfo(
-            app_id=app.app_id,
-            name=app.name,
-            version=app.version,
-            enforce_version=app.enforce_version,
-            heartbeat_interval_sec=app.heartbeat_interval_sec,
-        ),
-        total_keys=int(totals[0] or 0),
+        application=_app_info(app),
+        applications=[_app_info(candidate) for candidate in apps],
+        total_keys=total_keys,
         active_keys=int(totals[1] or 0),
         unlimited_keys=int(totals[2] or 0),
+        max_keys=reseller.max_keys,
+        remaining_keys=remaining_keys,
     )
 
 
@@ -231,14 +297,42 @@ async def create_reseller_keys(
     reseller: Reseller = Depends(require_reseller),
     db: AsyncSession = Depends(get_db),
 ) -> KeyBulkOut:
-    """Mint keys for the reseller's own application only.
+    """Mint keys for one of the reseller's granted applications.
 
-    The application id comes from the reseller row, not the body, and every
-    minted row carries ``reseller_id`` so the owner can attribute stock.
+    Any application id supplied in the body is checked against the live
+    grant table — a reseller can never mint for an app it was not given.
+    Every minted row carries ``reseller_id`` so the owner can attribute stock.
     """
-    app = await db.get(Application, reseller.application_id)
-    if app is None:
+    apps = await _granted_apps(db, reseller)
+    if not apps:
         raise HTTPException(status_code=404, detail="Application not found")
+
+    app = apps[0]
+    if payload.application_id:
+        match = [candidate for candidate in apps if candidate.app_id == payload.application_id]
+        if not match:
+            raise HTTPException(
+                status_code=403,
+                detail="This application is not granted to your reseller account",
+            )
+        app = match[0]
+
+    if reseller.max_keys is not None:
+        existing_count = int(
+            (
+                await db.execute(
+                    select(func.count(LicenseKey.id)).where(
+                        LicenseKey.reseller_id == reseller.id
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
+        if existing_count + payload.count > reseller.max_keys:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Key limit reached ({existing_count}/{reseller.max_keys}).",
+            )
 
     minted: list[LicenseKey] = []
     expires_at = duration_to_expiry(payload.duration)
