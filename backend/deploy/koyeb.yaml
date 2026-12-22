@@ -1,0 +1,25 @@
+# Koyeb app spec for AKASH AUTH API: koyeb app init -c backend/deploy/koyeb.yaml
+name: akash-auth-api
+services:
+  - name: api
+    instance_types:
+      - type: free
+    ports:
+      - port: 8000
+        protocol: http
+    routes:
+      - path: /
+    docker:
+      dockerfile: Dockerfile
+    env:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        value: sqlite+aiosqlite:///./akash.db
+      - key: ALLOWED_ORIGINS
+        value: https://akash-auth.netlify.app
+      - key: SECURE_COOKIE
+        value: "true"
+    health_checks:
+      - tcp:
+          port: 8000

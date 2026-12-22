@@ -18,7 +18,6 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
-from sqlalchemy.dialects import postgresql
 
 revision: str = "0005_resellers"
 down_revision: str | None = "0004_revoked_tokens"
@@ -29,11 +28,11 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.create_table(
         "resellers",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
         sa.Column("username", sa.String(50), nullable=False),
         sa.Column("password_hash", sa.String(255), nullable=False),
-        sa.Column("application_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("created_by", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("application_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("created_by", sa.Uuid(as_uuid=True), nullable=True),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
@@ -50,23 +49,27 @@ def upgrade() -> None:
 
     op.add_column(
         "license_keys",
-        sa.Column("reseller_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("reseller_id", sa.Uuid(as_uuid=True), nullable=True),
     )
     op.create_index(
         "ix_license_keys_reseller_id", "license_keys", ["reseller_id"], unique=False
     )
-    op.create_foreign_key(
-        "fk_license_keys_reseller_id",
-        "license_keys",
-        "resellers",
-        ["reseller_id"],
-        ["id"],
-        ondelete="SET NULL",
-    )
+    # SQLite has no ALTER TABLE ... ADD CONSTRAINT; the column is declared
+    # nullable so the FK is only added on backends that support it (Postgres).
+    if op.get_bind().dialect.name != "sqlite":
+        op.create_foreign_key(
+            "fk_license_keys_reseller_id",
+            "license_keys",
+            "resellers",
+            ["reseller_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
 
 
 def downgrade() -> None:
-    op.drop_constraint("fk_license_keys_reseller_id", "license_keys", type_="foreignkey")
+    if op.get_bind().dialect.name != "sqlite":
+        op.drop_constraint("fk_license_keys_reseller_id", "license_keys", type_="foreignkey")
     op.drop_index("ix_license_keys_reseller_id", table_name="license_keys")
     op.drop_column("license_keys", "reseller_id")
     op.drop_index("ix_resellers_application_id", table_name="resellers")

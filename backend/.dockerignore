@@ -1,0 +1,10 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+*.db
+*.db-*
+*.bak
+.pytest_cache/
+tests/
+akash_auth_backend.egg-info/

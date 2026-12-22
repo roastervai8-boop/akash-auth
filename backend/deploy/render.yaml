@@ -1,0 +1,32 @@
+# Render blueprint for AKASH AUTH API.
+# Render dashboard -> New -> Blueprint -> point at this repo, set rootDir=backend.
+# The disk keeps the SQLite database across deploys.
+services:
+  - type: web
+    name: akash-auth-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        value: sqlite+aiosqlite:////data/akash.db
+      - key: JWT_SECRET
+        generateValue: true
+      - key: APP_SECRET_MASTER_KEY
+        generateValue: true
+      - key: SECURE_COOKIE
+        value: "true"
+      - key: ALLOWED_ORIGINS
+        value: https://akash-auth.netlify.app
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+    disk:
+      name: akash-data
+      mountPath: /data
+      sizeGB: 1

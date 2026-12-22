@@ -9,7 +9,6 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
-from sqlalchemy.dialects import postgresql
 
 revision: str = "0002_vps_versioning_and_security"
 down_revision: str | None = "0001_initial"
@@ -46,8 +45,8 @@ def upgrade() -> None:
 
     op.create_table(
         "app_variables",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column("application_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
+        sa.Column("application_id", sa.Uuid(as_uuid=True), nullable=False),
         sa.Column("key", sa.String(100), nullable=False),
         sa.Column("value", sa.String(2000), nullable=False),
         sa.Column("is_secret", sa.Boolean(), nullable=False, server_default=sa.false()),

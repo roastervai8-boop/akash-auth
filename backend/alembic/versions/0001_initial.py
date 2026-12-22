@@ -9,7 +9,6 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
-from sqlalchemy.dialects import postgresql
 
 revision: str = "0001_initial"
 down_revision: str | None = None
@@ -20,7 +19,7 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.create_table(
         "admins",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
         sa.Column("email", sa.String(320), nullable=False),
         sa.Column("password_hash", sa.String(255), nullable=False),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
@@ -30,10 +29,10 @@ def upgrade() -> None:
 
     op.create_table(
         "applications",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
         sa.Column("app_id", sa.String(32), nullable=False),
         sa.Column("name", sa.String(100), nullable=False),
-        sa.Column("owner_admin_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("owner_admin_id", sa.Uuid(as_uuid=True), nullable=False),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.ForeignKeyConstraint(["owner_admin_id"], ["admins.id"], ondelete="CASCADE"),
@@ -42,10 +41,10 @@ def upgrade() -> None:
 
     op.create_table(
         "license_keys",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
         sa.Column("key_string", sa.String(32), nullable=False),
-        sa.Column("application_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("created_by", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("application_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("created_by", sa.Uuid(as_uuid=True), nullable=True),
         sa.Column("label", sa.String(120), nullable=True),
         sa.Column("status", sa.Enum("active", "inactive", "banned", name="key_status"), nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
@@ -61,9 +60,9 @@ def upgrade() -> None:
 
     op.create_table(
         "devices",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column("application_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("license_key_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
+        sa.Column("application_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("license_key_id", sa.Uuid(as_uuid=True), nullable=False),
         sa.Column("device_id", sa.String(255), nullable=False),
         sa.Column("platform", sa.String(64), nullable=True),
         sa.Column("app_version", sa.String(64), nullable=True),
@@ -77,9 +76,9 @@ def upgrade() -> None:
 
     op.create_table(
         "sessions",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column("application_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("license_key_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
+        sa.Column("application_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("license_key_id", sa.Uuid(as_uuid=True), nullable=False),
         sa.Column("device_id", sa.String(255), nullable=False),
         sa.Column("token_hash", sa.String(64), nullable=False),
         sa.Column("status", sa.Enum("active", "revoked", "expired", name="session_status"), nullable=False),
@@ -93,12 +92,12 @@ def upgrade() -> None:
 
     op.create_table(
         "audit_logs",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column("admin_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
+        sa.Column("admin_id", sa.Uuid(as_uuid=True), nullable=True),
         sa.Column("action", sa.String(100), nullable=False),
         sa.Column("target_type", sa.String(60), nullable=False),
         sa.Column("target_id", sa.String(120), nullable=True),
-        sa.Column("details", postgresql.JSONB(), nullable=False, server_default="{}"),
+        sa.Column("details", sa.JSON(), nullable=False, server_default=sa.text("'{}'")),
         sa.Column("ip_address", sa.String(64), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.ForeignKeyConstraint(["admin_id"], ["admins.id"], ondelete="SET NULL"),
