@@ -173,13 +173,10 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-bold tracking-wide text-ink-strong">CHEAT 777</div>
             <div className="truncate text-[10px] uppercase tracking-[0.2em] text-ink-4">
-              {activeApp ? `${activeApp.name} · v${activeApp.version}` : SITE_VERSION_LABEL}
+              {activeApp ? `${activeApp.name} · v${activeApp.version}` : "Console"}
             </div>
           </div>
           <ThemeToggle variant="icon" className="shrink-0" />
-          <span className="shrink-0 rounded-md border border-brand-2/30 bg-brand-2/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-widest text-brand-fg">
-            {SITE_VERSION_LABEL}
-          </span>
         </div>
 
         <main className="mx-auto max-w-7xl px-4 pb-16 pt-7 sm:px-6 lg:px-8">
@@ -201,11 +198,6 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
                   {activeApp.name}
                   <span className="font-mono text-[10px] text-ink-4">v{activeApp.version}</span>
                 </span>
-                <span className="text-ink-5">·</span>
-                <span className="text-ink-4">
-                  Keys, runs, logins, resellers, and audit events below are scoped to this
-                  application.
-                </span>
               </div>
             )}
 
@@ -222,31 +214,27 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
                         CHEAT 777
                       </h1>
                       <span className="badge-pulse rounded-full border border-emerald-2/35 bg-emerald-2/10 py-0.5 pl-6 pr-2.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-fg">
-                        VPS Security {SITE_VERSION_LABEL}
+                        Live {SITE_VERSION_LABEL}
                       </span>
                     </div>
                     <p className="mt-1.5 max-w-xl text-sm text-ink-3">
-                      Server-authoritative licensing, live version kill-switches, and unlimited
-                      multi-device keys.
+                      Control every app, key, and session from one place.
                     </p>
                   </div>
                 </div>
 
                 <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2.5 text-xs text-ink-3">
                   <span className="inline-flex items-center gap-1.5">
-                    <Lock className="h-3.5 w-3.5 text-brand" /> Ed25519 signed proofs
+                    <Lock className="h-3.5 w-3.5 text-brand" /> Signed sessions
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <Activity className="h-3.5 w-3.5 text-emerald" /> Continuous main-page scan
+                    <Activity className="h-3.5 w-3.5 text-emerald" /> Live scan
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <InfinityIcon className="h-3.5 w-3.5 text-cyan" /> Unlimited key support
+                    <InfinityIcon className="h-3.5 w-3.5 text-cyan" /> Unlimited keys
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <Link2 className="h-3.5 w-3.5 text-blue" /> HWID binding
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Cpu className="h-3.5 w-3.5 text-indigo" /> AI-readable protocol
                   </span>
                 </div>
               </div>
@@ -257,7 +245,7 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
                   <div
                     key={tile.key}
                     className={cn(
-                      "glass-subtle stat-card animate-fade-in-up rounded-xl px-4 py-3",
+                      "glass-subtle spotlight stat-card animate-fade-in-up rounded-xl px-4 py-3 transition-colors hover:border-brand-2/40",
                       tile.key === "lock" && "col-span-2 sm:col-span-1",
                     )}
                     style={
@@ -321,7 +309,7 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
           </div>
 
           {/* ── Protocol manifest ────────────────────────────────── */}
-          <div className="glass card-hover mt-10 animate-fade-in-up overflow-hidden rounded-2xl" style={{ animationDelay: "420ms" }}>
+          <div className="glass card-hover reveal mt-10 overflow-hidden rounded-2xl">
             <button
               type="button"
               onClick={() => setProtocolOpen((current) => !current)}
@@ -333,7 +321,7 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
                 </div>
                 <div>
                   <div className="text-sm font-semibold text-ink-strong">
-                    Protocol Manifest for AI Agents
+                    Integration Manifest
                   </div>
                   <div className="mt-0.5 font-mono text-xs text-ink-3">
                     {BASE_URL}/api/integration/manifest
@@ -347,11 +335,11 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
             {protocolOpen && (
               <div className="animate-fade-in border-t border-line px-6 py-5 text-sm leading-relaxed text-ink-3">
                 <p>
-                  Point your AI agent to{" "}
+                  Point your agent to{" "}
                   <code className="rounded bg-well-3 px-1.5 py-0.5 font-mono text-xs text-brand-fg">
                     {BASE_URL}/api/integration/manifest
                   </code>{" "}
-                  with your application&apos;s <code className="text-brand-fg">APP_ID</code> and{" "}
+                  with your <code className="text-brand-fg">APP_ID</code> and{" "}
                   <code className="text-brand-fg">SIGNING_PUBLIC_KEY</code>.
                 </p>
                 <a
@@ -360,7 +348,7 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
                   rel="noreferrer"
                   className="btn-secondary mt-4 inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium"
                 >
-                  Open integration manifest <ExternalLink className="h-3.5 w-3.5" />
+                  Open manifest <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               </div>
             )}

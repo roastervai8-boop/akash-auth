@@ -25,11 +25,11 @@ for (const theme of ["light","dark"]) {
   await new Promise(r=>setTimeout(r,3500));
   await send("Runtime.evaluate",{expression:`(()=>{const set=(el,v)=>{const s=Object.getOwnPropertyDescriptor(el.constructor.prototype,'value').set;s.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}));};const u=document.querySelector('input[type=text],input:not([type])');const pw=document.querySelector('input[type=password]');if(u)set(u,${JSON.stringify(USER)});if(pw)set(pw,${JSON.stringify(PASS)});return !!u&&!!pw;})()`});
   await new Promise(r=>setTimeout(r,800));
-  await send("Runtime.evaluate",{expression:`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/Sign in to Dashboard/i.test(x.textContent));if(b){b.click();return 'clicked';}return 'nobtn';})()`});
+  await send("Runtime.evaluate",{expression:`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/Sign in$/i.test(x.textContent));if(b){b.click();return 'clicked';}return 'nobtn';})()`});
   await new Promise(r=>setTimeout(r,6000));
   const st=await send("Runtime.evaluate",{expression:`document.body.innerText.slice(0,120)`,returnByValue:true});
   console.log(theme,"->",st.result.result.value.replace(/\n/g," | ").slice(0,100));
   const shot=await send("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
-  fs.writeFileSync(`${OUT}/dash-${theme}.png`,Buffer.from(shot.result.data,"base64"));
+  fs.writeFileSync(`${OUT}/dash2-${theme}.png`,Buffer.from(shot.result.data,"base64"));
   ws.close();p.kill();await new Promise(r=>setTimeout(r,400));
 }

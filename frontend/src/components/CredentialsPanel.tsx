@@ -80,7 +80,7 @@ export function CredentialsPanel({ applicationId }: Props) {
 
   if (loading) {
     return (
-      <div className="glass rounded-2xl p-6">
+      <div className="glass spotlight rounded-2xl p-6">
         <div className="flex items-center gap-2 text-sm text-ink-3">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading credentials...
         </div>
@@ -90,7 +90,7 @@ export function CredentialsPanel({ applicationId }: Props) {
 
   if (error) {
     return (
-      <div className="glass rounded-2xl p-6">
+      <div className="glass spotlight rounded-2xl p-6">
         <div className="rounded-lg border border-red-2/25 bg-red-2/10 px-3 py-2 text-sm text-red-fg">
           {error}
         </div>

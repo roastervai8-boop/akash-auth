@@ -18,10 +18,10 @@ async function waitFor(fn, tries = 40) {
 }
 
 const shots = [
-  { file: "login-light.png", path: "/", theme: "light" },
-  { file: "login-dark.png", path: "/", theme: "dark" },
-  { file: "reseller-light.png", path: "/reseller.html", theme: "light" },
-  { file: "reseller-dark.png", path: "/reseller.html", theme: "dark" },
+  { file: "login2-light.png", path: "/", theme: "light" },
+  { file: "login2-dark.png", path: "/", theme: "dark" },
+  { file: "reseller2-light.png", path: "/reseller.html", theme: "light" },
+  { file: "reseller2-dark.png", path: "/reseller.html", theme: "dark" },
 ];
 
 for (const s of shots) {

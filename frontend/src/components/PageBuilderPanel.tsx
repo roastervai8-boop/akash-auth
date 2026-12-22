@@ -102,7 +102,7 @@ export function PageBuilderPanel() {
   const selectedApp = apps.find((a) => a.app_id === appId) ?? null;
 
   return (
-    <section className="glass rounded-2xl p-6">
+    <section className="glass spotlight rounded-2xl p-6">
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-fuchsia-2/15 text-fuchsia-fg ring-1 ring-fuchsia-2/25">

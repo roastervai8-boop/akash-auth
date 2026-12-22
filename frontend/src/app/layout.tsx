@@ -3,6 +3,7 @@ import "./globals.css";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { SpotlightEffects } from "@/components/SpotlightEffects";
 import { SITE_VERSION_LABEL } from "@/lib/site-version";
 
 export const metadata: Metadata = {
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body className="min-h-screen antialiased">
         <ThemeProvider>
+          <SpotlightEffects />
           <header className="animate-slide-down sticky top-0 z-30 border-b border-line bg-[var(--c-header)] backdrop-blur-2xl">
             {/* gradient hairline under the header */}
             <div className="hairline absolute inset-x-0 bottom-0" aria-hidden="true" />
@@ -40,7 +42,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
                     </span>
                   </div>
                   <div className="text-[10px] uppercase tracking-[0.24em] text-ink-4">
-                    Server-Gated Security
+                    License Console
                   </div>
                 </div>
               </div>
@@ -51,20 +53,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             </div>
           </header>
           {children}
-          <footer className="relative border-t border-line px-4 py-7 text-center">
-            <div className="mx-auto flex max-w-7xl flex-col items-center gap-2">
-              <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-ink-4">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-brand shadow-[0_0_8px_var(--c-brand)]" />
-                <span className="font-medium tracking-wide text-ink-3">CHEAT 777</span>
-                <span className="rounded-md border border-brand-2/30 bg-brand-2/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-widest text-brand-fg">
-                  {SITE_VERSION_LABEL}
-                </span>
-                <span className="text-ink-5">·</span>
-                <span>Server-authoritative license &amp; version enforcement</span>
-              </div>
-              <div className="text-[10px] uppercase tracking-[0.2em] text-ink-5">
-                Ed25519 · HWID Binding · Version Kill-Switch
-              </div>
+          <footer className="relative border-t border-line px-4 py-6 text-center">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-xs text-ink-4">
+              <span className="inline-block h-1.5 w-1.5 rounded-full bg-brand shadow-[0_0_8px_var(--c-brand)]" />
+              <span className="font-medium tracking-wide text-ink-3">CHEAT 777</span>
+              <span className="text-ink-5">·</span>
+              <span>{SITE_VERSION_LABEL}</span>
             </div>
           </footer>
         </ThemeProvider>

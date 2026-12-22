@@ -46,20 +46,26 @@ export function ThemeToggle({
       role="group"
       aria-label="Color theme"
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-full border border-line-strong bg-wash p-0.5",
+        "relative inline-flex items-center gap-0.5 rounded-full border border-line-strong bg-wash p-0.5",
         className,
       )}
     >
+      {/* sliding thumb */}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-brand-strong shadow-[0_4px_14px_rgba(124,58,237,0.4)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          isDark ? "translate-x-0" : "translate-x-full",
+        )}
+      />
       <button
         type="button"
         onClick={() => setTheme("dark")}
         aria-pressed={isDark}
         title="Night mode"
         className={cn(
-          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition",
-          isDark
-            ? "bg-brand-strong text-white shadow-[0_4px_12px_rgba(124,58,237,0.35)]"
-            : "text-ink-3 hover:text-ink-strong",
+          "relative z-10 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+          isDark ? "text-white" : "text-ink-3 hover:text-ink-strong",
         )}
       >
         <Moon className="h-3.5 w-3.5" />
@@ -71,10 +77,8 @@ export function ThemeToggle({
         aria-pressed={!isDark}
         title="Day mode"
         className={cn(
-          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition",
-          !isDark
-            ? "bg-brand-strong text-white shadow-[0_4px_12px_rgba(124,58,237,0.3)]"
-            : "text-ink-3 hover:text-ink-strong",
+          "relative z-10 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+          !isDark ? "text-white" : "text-ink-3 hover:text-ink-strong",
         )}
       >
         <Sun className="h-3.5 w-3.5" />

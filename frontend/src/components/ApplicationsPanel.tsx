@@ -321,16 +321,14 @@ export function ApplicationsPanel({
 
   return (
     <section className="space-y-6">
-      <div className="glass rounded-2xl p-6">
+      <div className="glass spotlight rounded-2xl p-6">
         <div className="mb-5 flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-2/15 text-brand-fg ring-1 ring-brand-2/25">
             <Plus className="h-4 w-4" />
           </div>
           <div>
             <h2 className="text-base font-semibold text-ink-strong">Create Application</h2>
-            <p className="text-xs text-ink-3">
-              Each application gets an isolated <code className="text-brand-fg">APP_ID</code>, Ed25519 signing keys, and version lock.
-            </p>
+            <p className="text-xs text-ink-3">Each app gets its own APP_ID, keys, and version lock.</p>
           </div>
         </div>
         <form onSubmit={handleCreate} className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
@@ -396,9 +394,7 @@ export function ApplicationsPanel({
               Custom First Key (optional)
             </label>
             <KeyChipInput value={initialKey} onChange={setInitialKey} />
-            <p className="mt-1.5 text-[11px] text-ink-4">
-              Type 8 hex characters, or leave it empty to let the server mint one.
-            </p>
+            <p className="mt-1.5 text-[11px] text-ink-4">8 hex chars, or leave empty to auto-generate.</p>
           </div>
 
           <div>
@@ -415,11 +411,11 @@ export function ApplicationsPanel({
                 setInitialKeyCount(Math.max(0, Math.min(25, Number(event.target.value) || 0)))
               }
             />
-            <p className="mt-1.5 text-[11px] text-ink-4">0 - 25 generated keys.</p>
+            <p className="mt-1.5 text-[11px] text-ink-4">0 – 25 keys.</p>
           </div>
 
           <div className="lg:text-right">
-            <div className="text-xs text-ink-3">Key count on create</div>
+            <div className="text-xs text-ink-3">Keys to create</div>
             <div className="mt-0.5 text-2xl font-semibold text-ink-strong">{initialKeyTotal}</div>
             <div className="text-[11px] text-ink-4">
               {initialKey.length === 8 ? "custom + generated" : "generated"}
@@ -439,7 +435,7 @@ export function ApplicationsPanel({
               onClick={() => setCreatedKeys(null)}
               className="text-[11px] text-ink-4 transition hover:text-ink-2"
             >
-              dismiss
+              Dismiss
             </button>
           </div>
           <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -530,7 +526,7 @@ export function ApplicationsPanel({
                     if (e.key === "Enter") setSelectedId(app.app_id);
                   }}
                   className={cn(
-                    "glass group cursor-pointer rounded-2xl p-5 text-left transition",
+                    "glass spotlight group cursor-pointer rounded-2xl p-5 text-left transition",
                     isSelected
                       ? "border-brand-2/60 ring-1 ring-brand-2/30"
                       : "hover:border-line-hover",
@@ -632,7 +628,7 @@ export function ApplicationsPanel({
 
       {selected && (
         <div className="space-y-4">
-          <div className="glass rounded-2xl p-6">
+          <div className="glass spotlight rounded-2xl p-6">
             <div className="flex flex-col gap-4 border-b border-line pb-4 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">

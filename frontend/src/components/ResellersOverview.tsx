@@ -283,7 +283,7 @@ export function ResellersOverview({
   return (
     <div className="space-y-5">
       {/* ── Summary ─────────────────────────────────────────── */}
-      <div className="glass rounded-2xl p-6">
+      <div className="glass spotlight rounded-2xl p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="logo-tile flex h-11 w-11 items-center justify-center rounded-xl">
@@ -291,9 +291,7 @@ export function ResellersOverview({
             </div>
             <div>
               <h2 className="text-lg font-bold text-ink-strong">Resellers</h2>
-              <p className="text-xs text-ink-3">
-                1-PC locked login keys for resellers — track, pause, or delete their minted keys.
-              </p>
+              <p className="text-xs text-ink-3">1-PC locked login keys — track, pause, or delete.</p>
             </div>
           </div>
           <div className="grid grid-cols-3 gap-2 rounded-xl border border-line-soft bg-well px-4 py-2.5 text-center">
@@ -369,7 +367,7 @@ export function ResellersOverview({
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-amber-fg">
-                  Login Key for {freshSecret.username} — shown once, copy it now (locks to 1st PC on login).
+                  Login key for {freshSecret.username} — copy it now (shown once).
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <code className="rounded-lg border border-amber-2/30 bg-well-3 px-2.5 py-1.5 font-mono text-sm text-amber-fg-strong">
@@ -398,7 +396,7 @@ export function ResellersOverview({
       </div>
 
       {/* ── Fleet table ─────────────────────────────────────── */}
-      <div className="glass rounded-2xl p-6">
+      <div className="glass spotlight rounded-2xl p-6">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-brand-fg" />
@@ -653,8 +651,7 @@ export function ResellersOverview({
               <h3 className="text-sm font-semibold text-ink-strong">Application access</h3>
             </div>
             <p className="mb-4 text-xs text-ink-3">
-              Choose which applications <span className="font-mono text-brand-fg">{appsFor.username}</span> may
-              open and mint keys for. Works for apps created later too — come back and tick them here.
+              Apps <span className="font-mono text-brand-fg">{appsFor.username}</span> can open and mint keys for.
             </p>
             <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-xl border border-line bg-well p-2">
               {applications.map((app) => {

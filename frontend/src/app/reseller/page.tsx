@@ -29,7 +29,6 @@ import {
 import { cn, copyToClipboard, formatDate } from "@/lib/utils";
 import { KeyChips } from "@/components/KeyChips";
 import { ToastProvider, useToast } from "@/components/Toast";
-import { SITE_VERSION_LABEL } from "@/lib/site-version";
 
 /**
  * Reseller console — a standalone route, NOT a dashboard tab.
@@ -68,7 +67,7 @@ function ResellerConsole() {
       const rows = await resellerListKeys();
       setKeys(rows);
     } catch (err) {
-      toastError((err as ApiError).message || "Could not load keys");
+      toastError((err as ApiError).message || "Couldn't load keys");
     } finally {
       setKeysLoading(false);
     }
@@ -145,7 +144,7 @@ function ResellerConsole() {
       success(`Minted ${result.count} key${result.count === 1 ? "" : "s"}`);
       await Promise.all([loadKeys(), refreshSession()]);
     } catch (err) {
-      toastError((err as ApiError).message || "Could not mint keys");
+      toastError((err as ApiError).message || "Couldn't generate keys");
     } finally {
       setMinting(false);
     }
@@ -166,14 +165,14 @@ function ResellerConsole() {
       success("Copied");
       window.setTimeout(() => setCopiedId(null), 1500);
     } else {
-      toastError("Clipboard blocked by the browser");
+      toastError("Clipboard blocked");
     }
   };
 
   const copyAll = async () => {
     const ok = await copyToClipboard(keys.map((key) => key.key_string).join("\n"));
     if (ok) success(`Copied ${keys.length} keys`);
-    else toastError("Clipboard blocked by the browser");
+    else toastError("Clipboard blocked");
   };
 
   if (!ready) {
@@ -195,7 +194,7 @@ function ResellerConsole() {
           aria-hidden="true"
         />
 
-        <div className="glass animate-fade-in-up relative w-full max-w-md overflow-hidden rounded-2xl p-8">
+        <div className="glass ring-glow spotlight animate-fade-in-up relative w-full max-w-md overflow-hidden rounded-2xl p-8">
           <div className="orb -right-16 -top-16 h-44 w-44 bg-brand-2/30" aria-hidden="true" />
 
           <div className="relative mb-6 grid grid-cols-2 gap-1.5 rounded-xl border border-line-strong bg-wash p-1">
@@ -204,32 +203,25 @@ function ResellerConsole() {
               className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-ink-3 transition hover:bg-wash-3 hover:text-ink-strong"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              Admin Login
+              Admin
             </Link>
             <span className="flex items-center justify-center gap-1.5 rounded-lg bg-brand-strong px-3 py-2 text-xs font-semibold text-white shadow-sm">
               <KeyRound className="h-3.5 w-3.5" />
-              Reseller Login
+              Reseller
             </span>
           </div>
 
           <div className="relative mb-7 text-center">
-            <div className="logo-tile relative mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl">
+            <div className="logo-tile animate-float relative mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl">
               <KeyRound className="h-7 w-7 text-white" />
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-ink-strong">Reseller Sign In</h1>
-            <p className="mt-1.5 text-sm text-ink-3">
-              Sell keys for your assigned application.{" "}
-              <span className="font-mono text-[11px] text-ink-4">
-                {SITE_VERSION_LABEL}
-              </span>
-            </p>
+            <h1 className="text-2xl font-bold tracking-tight text-ink-strong">Reseller sign in</h1>
+            <p className="mt-1.5 text-sm text-ink-3">Use your login key to continue.</p>
           </div>
 
           <form onSubmit={handleLogin} className="relative space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-ink-2">
-                Reseller Login Key
-              </label>
+              <label className="mb-1.5 block text-xs font-medium text-ink-2">Login key</label>
               <div className="relative">
                 <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" />
                 <input
@@ -242,9 +234,6 @@ function ResellerConsole() {
                   required
                 />
               </div>
-              <p className="mt-1.5 text-[11px] text-ink-4">
-                Single-PC locked: your key binds to this PC on first sign in.
-              </p>
             </div>
 
             {error && (
@@ -263,13 +252,9 @@ function ResellerConsole() {
               ) : (
                 <KeyRound className="h-4 w-4" />
               )}
-              {loading ? "Verifying…" : "Sign in with Key"}
+              {loading ? "Signing in…" : "Sign in"}
             </button>
 
-            <div className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-ink-5">
-              <ShieldCheck className="h-3 w-3" />
-              Signed challenge · 1-PC locked · scoped to one application
-            </div>
           </form>
         </div>
       </div>
@@ -335,10 +320,6 @@ function ResellerConsole() {
         <div className="mb-4 flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-brand-fg" />
           <h2 className="text-sm font-semibold text-ink-strong">Generate keys</h2>
-          <span className="text-[11px] text-ink-4">
-            — {session.applications?.length || 1} permitted app
-            {(session.applications?.length || 1) === 1 ? "" : "s"}
-          </span>
         </div>
 
         {(session.applications?.length || 0) > 1 && (
@@ -406,12 +387,10 @@ function ResellerConsole() {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-[11px] font-medium text-ink-3">
-              Label prefix
-            </label>
+            <label className="mb-1.5 block text-[11px] font-medium text-ink-3">Label</label>
             <input
               className="input-field text-xs"
-              placeholder="customer name"
+              placeholder="optional"
               value={labelPrefix}
               onChange={(event) => setLabelPrefix(event.target.value)}
               maxLength={100}
@@ -431,10 +410,7 @@ function ResellerConsole() {
           )}
           {minting ? "Minting…" : `Generate ${count} key${count === 1 ? "" : "s"}`}
         </button>
-        <p className="mt-2 text-[11px] text-ink-4">
-          0 = unlimited devices (multi-PC). Every key is signed server-side; you cannot mint for
-          another application.
-        </p>
+        <p className="mt-2 text-[11px] text-ink-4">0 = unlimited devices.</p>
       </form>
 
       {/* Key list */}
@@ -474,7 +450,7 @@ function ResellerConsole() {
           </div>
         ) : keys.length === 0 ? (
           <div className="rounded-xl border border-dashed border-line-strong px-4 py-8 text-center text-xs text-ink-4">
-            No keys yet. Generate your first batch above.
+            No keys yet.
           </div>
         ) : (
           <div className="space-y-2">
@@ -484,7 +460,7 @@ function ResellerConsole() {
                 <div
                   key={key.id}
                   className={cn(
-                    "flex flex-col gap-2 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
+                    "flex flex-col gap-2 rounded-xl border px-4 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between",
                     isFresh
                       ? "border-emerald-2/40 bg-emerald-2/[0.08]"
                       : "border-line bg-well",

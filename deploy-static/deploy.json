@@ -1,9 +1,9 @@
 {
   "site_id": "9576694d-1482-40d1-9778-4450a4ca1fa7",
   "site_name": "akash-auth",
-  "deploy_id": "6b2aa0c857b5831252b9ff94",
+  "deploy_id": "6b2aa3523a10ae0a1d9e5c80",
   "deploy_url": "https://fresh--akash-auth.netlify.app",
-  "logs": "https://app.netlify.com/projects/akash-auth/deploys/6b2aa0c857b5831252b9ff94",
-  "function_logs": "https://app.netlify.com/projects/akash-auth/logs/functions?scope=deploy:6b2aa0c857b5831252b9ff94",
-  "edge_function_logs": "https://app.netlify.com/projects/akash-auth/logs/edge-functions?scope=deployid:6b2aa0c857b5831252b9ff94"
+  "logs": "https://app.netlify.com/projects/akash-auth/deploys/6b2aa3523a10ae0a1d9e5c80",
+  "function_logs": "https://app.netlify.com/projects/akash-auth/logs/functions?scope=deploy:6b2aa3523a10ae0a1d9e5c80",
+  "edge_function_logs": "https://app.netlify.com/projects/akash-auth/logs/edge-functions?scope=deployid:6b2aa3523a10ae0a1d9e5c80"
 }

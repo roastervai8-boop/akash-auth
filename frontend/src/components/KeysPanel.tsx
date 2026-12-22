@@ -211,7 +211,7 @@ export function KeysPanel({
 
   return (
     <section className="space-y-6">
-      <div className="glass rounded-2xl p-6">
+      <div className="glass spotlight rounded-2xl p-6">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-2/25 to-cyan-2/20 text-cyan-fg ring-1 ring-cyan-2/25">
@@ -219,10 +219,7 @@ export function KeysPanel({
             </div>
             <div>
               <h2 className="text-base font-semibold text-ink-strong">Generate License Key</h2>
-              <p className="text-xs text-ink-3">
-                Create single-device HWID keys or <strong className="text-cyan-fg">∞ Unlimited</strong>{" "}
-                multi-login keys usable across any number of PCs.
-              </p>
+              <p className="text-xs text-ink-3">HWID-bound or <strong className="text-cyan-fg">∞ Unlimited</strong> multi-PC keys.</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className="rounded-full border border-line-strong bg-wash px-2 py-0.5 text-ink-2">
                   Total keys · {keys.length}
@@ -345,9 +342,7 @@ export function KeysPanel({
               value={form.custom_key}
               onChange={(value) => setForm((current) => ({ ...current, custom_key: value }))}
             />
-            <p className="mt-1.5 text-[11px] text-ink-4">
-              Type your own 8 hex characters, or leave it empty for a generated key.
-            </p>
+            <p className="mt-1.5 text-[11px] text-ink-4">8 hex chars, or leave empty.</p>
           </div>
 
           <div>
@@ -365,11 +360,11 @@ export function KeysPanel({
                 }))
               }
             />
-            <p className="mt-1.5 text-[11px] text-ink-4">1 - 25 keys per click.</p>
+            <p className="mt-1.5 text-[11px] text-ink-4">1 – 25.</p>
           </div>
 
           <div className="lg:text-right">
-            <div className="text-xs text-ink-3">Keys created next</div>
+            <div className="text-xs text-ink-3">Keys to create</div>
             <div className="mt-0.5 text-2xl font-semibold text-ink-strong">
               {Math.max(1, Math.min(25, Number(form.quantity) || 1))}
             </div>
@@ -443,10 +438,7 @@ export function KeysPanel({
                 {convertedKeys.length} old AKSH key{convertedKeys.length === 1 ? "" : "s"} converted —
                 share these new keys
               </div>
-              <p className="mt-1.5 text-[11px] text-ink-3">
-                The old AKSH-XXXX-XXXX-XXXX-XXXX strings no longer work. Send each user their new
-                key.
-              </p>
+              <p className="mt-1.5 text-[11px] text-ink-3">Old AKSH keys no longer work — send each user their new key.</p>
             </div>
             <div className="flex gap-2">
               <button
@@ -495,7 +487,7 @@ export function KeysPanel({
         </div>
       )}
 
-      <div className="glass rounded-2xl p-6">
+      <div className="glass spotlight rounded-2xl p-6">
         <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h3 className="text-base font-semibold text-ink-strong">
@@ -504,10 +496,7 @@ export function KeysPanel({
                 {visibleKeys.length}
               </span>
             </h3>
-            <p className="mt-1 text-xs text-ink-3">
-              Click the <InfinityIcon className="inline h-3.5 w-3.5 text-cyan-fg" /> button on any
-              key to toggle unlimited multi-device logins.
-            </p>
+            <p className="mt-1 text-xs text-ink-3">Toggle <InfinityIcon className="inline h-3.5 w-3.5 text-cyan-fg" /> for unlimited devices.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative min-w-[200px] flex-1 sm:flex-initial">

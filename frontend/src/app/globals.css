@@ -164,6 +164,18 @@ html[data-theme="dark"] {
   /* scrollbar */
   --c-scroll-thumb: linear-gradient(180deg, rgba(139, 92, 246, 0.4), rgba(99, 102, 241, 0.25));
   --c-scroll-thumb-hover: linear-gradient(180deg, rgba(139, 92, 246, 0.65), rgba(99, 102, 241, 0.45));
+
+  /* ── v2.15.0 · high-level motion & depth tokens ───────────── */
+  --c-aurora-2:
+    radial-gradient(ellipse 48% 42% at 84% 18%, rgba(217, 70, 239, 0.16), transparent 62%),
+    radial-gradient(ellipse 46% 40% at 4% 72%, rgba(56, 189, 248, 0.14), transparent 62%),
+    radial-gradient(ellipse 40% 36% at 56% 96%, rgba(99, 102, 241, 0.14), transparent 60%);
+  --c-beam: linear-gradient(180deg, transparent 0%, rgba(139, 92, 246, 0.5) 30%, rgba(34, 211, 238, 0.4) 65%, transparent 100%);
+  --c-shine: rgba(255, 255, 255, 0.09);
+  --c-spotlight: rgba(139, 92, 246, 0.14);
+  --c-ring-border: linear-gradient(135deg, rgba(139, 92, 246, 0.7), rgba(34, 211, 238, 0.45) 50%, rgba(99, 102, 241, 0.6));
+  --c-scrim: rgba(5, 6, 13, 0.72);
+  --c-lift: rgba(139, 92, 246, 0.18);
 }
 
 html[data-theme="light"] {
@@ -313,6 +325,18 @@ html[data-theme="light"] {
   /* scrollbar */
   --c-scroll-thumb: linear-gradient(180deg, rgba(139, 92, 246, 0.35), rgba(99, 102, 241, 0.22));
   --c-scroll-thumb-hover: linear-gradient(180deg, rgba(124, 58, 237, 0.55), rgba(79, 70, 229, 0.38));
+
+  /* ── v2.15.0 · high-level motion & depth tokens ───────────── */
+  --c-aurora-2:
+    radial-gradient(ellipse 48% 42% at 84% 18%, rgba(217, 70, 239, 0.07), transparent 62%),
+    radial-gradient(ellipse 46% 40% at 4% 72%, rgba(56, 189, 248, 0.07), transparent 62%),
+    radial-gradient(ellipse 40% 36% at 56% 96%, rgba(99, 102, 241, 0.05), transparent 60%);
+  --c-beam: linear-gradient(180deg, transparent 0%, rgba(124, 58, 237, 0.35) 30%, rgba(8, 145, 178, 0.28) 65%, transparent 100%);
+  --c-shine: rgba(255, 255, 255, 0.85);
+  --c-spotlight: rgba(124, 58, 237, 0.09);
+  --c-ring-border: linear-gradient(135deg, rgba(124, 58, 237, 0.55), rgba(8, 145, 178, 0.4) 50%, rgba(99, 102, 241, 0.5));
+  --c-scrim: rgba(255, 255, 255, 0.78);
+  --c-lift: rgba(124, 58, 237, 0.12);
 }
 
 /* Expose the tokens as Tailwind color utilities (bg-, text-, border-, ring-,
@@ -395,7 +419,7 @@ body {
   transition: background-color 240ms ease, color 240ms ease;
 }
 
-/* ── Ambient aurora ─────────────────────────────────────────── */
+  /* ── Ambient aurora ─────────────────────────────────────────── */
 body::before {
   content: "";
   position: fixed;
@@ -412,6 +436,24 @@ body::before {
   to { transform: translate3d(-1.5%, 1.5%, 0) scale(1.04); }
 }
 
+/* Second aurora layer — a slow counter-drifting wash of magenta / cyan.
+   Gives the page a living, depth-layered glow in both themes. */
+html::before {
+  content: "";
+  position: fixed;
+  inset: -10%;
+  z-index: -2;
+  background: var(--c-aurora-2);
+  pointer-events: none;
+  animation: auroraDrift2 30s ease-in-out infinite alternate;
+}
+
+@keyframes auroraDrift2 {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(2.5%, -2%, 0) scale(1.05); }
+  100% { transform: translate3d(-2%, 2.5%, 0) scale(1.08); }
+}
+
 /* ── Faded technical grid ───────────────────────────────────── */
 body::after {
   content: "";
@@ -424,6 +466,12 @@ body::after {
   background-size: 52px 52px;
   mask-image: radial-gradient(ellipse 80% 65% at 50% 20%, black 30%, transparent 92%);
   pointer-events: none;
+  animation: gridDrift 40s linear infinite;
+}
+
+@keyframes gridDrift {
+  from { background-position: 0 0, 0 0; }
+  to { background-position: 52px 52px, 52px 52px; }
 }
 
 ::selection {
@@ -470,6 +518,140 @@ pre,
     background-size: 200% 100%;
     animation: gradientShift 7s ease-in-out infinite;
     pointer-events: none;
+  }
+
+  /* ── Cursor-tracking spotlight ──────────────────────────────
+     JS sets --mx / --my (px within the element) on pointermove;
+     a soft radial glow follows the cursor across the card. */
+  .spotlight {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .spotlight::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(
+      340px circle at var(--mx, 50%) var(--my, 50%),
+      var(--c-spotlight),
+      transparent 65%
+    );
+    opacity: 0;
+    transition: opacity 300ms ease;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .spotlight:hover::after {
+    opacity: 1;
+  }
+
+  /* ── Sheen sweep: a diagonal highlight that crosses on hover ── */
+  .sheen {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .sheen::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      110deg,
+      transparent 20%,
+      var(--c-shine) 42%,
+      transparent 62%
+    );
+    transform: translateX(-120%);
+    transition: transform 750ms cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .sheen:hover::before {
+    transform: translateX(120%);
+  }
+
+  /* ── Animated gradient ring (border drawn by a conic gradient) ── */
+  .ring-glow {
+    position: relative;
+  }
+
+  .ring-glow::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: conic-gradient(
+      from var(--ring-angle, 0deg),
+      rgba(139, 92, 246, 0.9),
+      rgba(34, 211, 238, 0.7),
+      rgba(217, 70, 239, 0.6),
+      rgba(139, 92, 246, 0.9)
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0.55;
+    animation: ringSpin 6s linear infinite;
+    pointer-events: none;
+  }
+
+  @property --ring-angle {
+    syntax: "<angle>";
+    initial-value: 0deg;
+    inherits: false;
+  }
+
+  @keyframes ringSpin {
+    to { --ring-angle: 360deg; }
+  }
+
+  /* ── Vertical light beam (decorative) ─────────────────────── */
+  .beam {
+    position: absolute;
+    width: 1px;
+    background: var(--c-beam);
+    pointer-events: none;
+    animation: beamPulse 5s ease-in-out infinite;
+  }
+
+  @keyframes beamPulse {
+    0%, 100% { opacity: 0.35; transform: scaleY(0.85); }
+    50% { opacity: 0.9; transform: scaleY(1); }
+  }
+
+  /* ── Hover lift ───────────────────────────────────────────── */
+  .lift {
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 240ms ease;
+  }
+
+  .lift:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 22px 50px -18px var(--c-lift), 0 0 0 1px var(--c-lift);
+  }
+
+  /* ── Shimmering skeleton ──────────────────────────────────── */
+  .shimmer {
+    background: linear-gradient(
+      100deg,
+      var(--c-wash) 30%,
+      var(--c-wash-4) 50%,
+      var(--c-wash) 70%
+    );
+    background-size: 220% 100%;
+    animation: shimmerMove 1.6s linear infinite;
+  }
+
+  @keyframes shimmerMove {
+    from { background-position: 120% 0; }
+    to { background-position: -120% 0; }
   }
 
   .glass-subtle {
@@ -796,6 +978,120 @@ pre,
     animation: popIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
+  /* ── v2.15.0 · new motion utilities ───────────────────────── */
+  .animate-float {
+    animation: floatY 6s ease-in-out infinite;
+  }
+
+  .animate-glow-pulse {
+    animation: glowPulse 3.4s ease-in-out infinite;
+  }
+
+  .animate-scale-in {
+    animation: scaleIn 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-shake {
+    animation: shakeX 380ms ease both;
+  }
+
+  /* Animated conic ring used on the login logo and primary CTA */
+  .animate-ring {
+    animation: ringSpin 6s linear infinite;
+  }
+
+  @keyframes floatY {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+
+  @keyframes glowPulse {
+    0%, 100% { opacity: 0.55; box-shadow: 0 0 0 0 var(--c-logo-glow); }
+    50% { opacity: 1; box-shadow: 0 0 28px 4px var(--c-logo-glow); }
+  }
+
+  @keyframes scaleIn {
+    from { opacity: 0; transform: scale(0.96); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  @keyframes shakeX {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px); }
+    40% { transform: translateX(6px); }
+    60% { transform: translateX(-4px); }
+    80% { transform: translateX(4px); }
+  }
+
+  /* ── Reveal-on-scroll ───────────────────────────────────────
+     Visible by default. When JS is present it adds `.reveal-pending`
+     (which hides the element) and removes it once the element enters
+     the viewport, so content can never get stuck invisible. */
+  .reveal {
+    transition: opacity 560ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: opacity, transform;
+  }
+
+  .reveal.reveal-pending {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+
+  /* Stagger helper for children */
+  .stagger > * {
+    animation: fadeInUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .stagger > *:nth-child(1) { animation-delay: 40ms; }
+  .stagger > *:nth-child(2) { animation-delay: 100ms; }
+  .stagger > *:nth-child(3) { animation-delay: 160ms; }
+  .stagger > *:nth-child(4) { animation-delay: 220ms; }
+  .stagger > *:nth-child(5) { animation-delay: 280ms; }
+  .stagger > *:nth-child(6) { animation-delay: 340ms; }
+  .stagger > *:nth-child(7) { animation-delay: 400ms; }
+  .stagger > *:nth-child(8) { animation-delay: 460ms; }
+
+  /* ── Active nav indicator ─────────────────────────────────── */
+  .rail-item-active {
+    position: relative;
+  }
+
+  .rail-item-active::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: 50%;
+    height: 16px;
+    width: 3px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, var(--c-brand), var(--c-cyan));
+    transform: translateY(-50%);
+    box-shadow: 0 0 10px var(--c-logo-glow);
+  }
+
+  /* ── Nav / tab underline animation ───────────────────────── */
+  .underline-grow {
+    position: relative;
+  }
+
+  .underline-grow::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -2px;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--c-hairline);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .underline-grow:hover::after {
+    transform: scaleX(1);
+  }
+
   /* Safety net: if animations never run (battery saver, headless, an old
      browser that drops them), `both` fill-mode would freeze these elements
      at opacity 0 and hide real content. Make them visible instead. */
@@ -804,10 +1100,22 @@ pre,
     .animate-fade-in-up,
     .animate-slide-down,
     .animate-slide-in-right,
-    .animate-pop-in {
+    .animate-pop-in,
+    .animate-float,
+    .animate-glow-pulse,
+    .animate-scale-in,
+    .animate-shake,
+    .stagger > * {
       animation: none;
       opacity: 1;
       transform: none;
+    }
+
+    .reveal,
+    .reveal.reveal-pending {
+      opacity: 1;
+      transform: none;
+      transition: none;
     }
   }
 }

@@ -171,7 +171,7 @@ export function LoginGate() {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">
-          <div className="logo-tile relative flex h-11 w-11 animate-pulse items-center justify-center overflow-hidden rounded-xl">
+          <div className="logo-tile relative flex h-11 w-11 animate-glow-pulse items-center justify-center overflow-hidden rounded-xl">
             <img src="/logo.webp" alt="CHEAT 777" className="h-full w-full object-cover" />
           </div>
           <Loader2 className="h-5 w-5 animate-spin text-brand" />
@@ -194,7 +194,7 @@ export function LoginGate() {
           <div className="flex min-h-[50vh] items-center justify-center">
             <div className="flex flex-col items-center gap-3">
               <Loader2 className="h-6 w-6 animate-spin text-brand" />
-              <span className="text-xs text-ink-4">Verifying session with server…</span>
+              <span className="text-xs text-ink-4">Verifying session…</span>
             </div>
           </div>
         )}
@@ -212,30 +212,35 @@ export function LoginGate() {
 
   return (
     <div className="relative mx-auto flex min-h-[calc(100vh-11rem)] max-w-6xl items-center justify-center overflow-hidden px-4 py-12 sm:px-6 lg:px-8">
-      {/* decorative orbs */}
+      {/* decorative orbs + light beams */}
       <div className="orb left-[4%] top-[12%] h-56 w-56 bg-brand-2/40" aria-hidden="true" />
-      <div className="orb bottom-[10%] right-[6%] h-64 w-64 bg-blue-2/30" style={{ animationDelay: "3s" }} aria-hidden="true" />
+      <div
+        className="orb bottom-[10%] right-[6%] h-64 w-64 bg-blue-2/30"
+        style={{ animationDelay: "3s" }}
+        aria-hidden="true"
+      />
+      <div className="beam left-[18%] top-0 hidden h-full lg:block" style={{ animationDelay: "0.4s" }} aria-hidden="true" />
+      <div className="beam right-[22%] top-0 hidden h-full lg:block" style={{ animationDelay: "1.8s" }} aria-hidden="true" />
 
       <div className="grid w-full items-center gap-10 lg:grid-cols-2">
         <div className="hidden space-y-7 lg:block">
           <div className="badge-pulse animate-fade-in-up inline-flex items-center gap-2 rounded-full border border-brand-2/35 bg-brand-2/10 py-1 pl-7 pr-3.5 text-xs font-medium text-brand-fg">
-            <ShieldCheck className="h-3.5 w-3.5" /> CHEAT 777 · VPS Security Console · {SITE_VERSION_LABEL}
+            <ShieldCheck className="h-3.5 w-3.5" /> VPS-Grade License Console
           </div>
           <h1
-            className="animate-fade-in-up text-4xl font-bold leading-[1.12] tracking-tight text-ink-strong xl:text-5xl"
+            className="animate-fade-in-up text-4xl font-bold leading-[1.1] tracking-tight text-ink-strong xl:text-5xl"
             style={{ animationDelay: "90ms" }}
           >
-            Server-authoritative licensing
+            Licenses that stay
             <br />
-            <span className="text-gradient">built to stop tampering.</span>
+            <span className="text-gradient">locked to your server.</span>
           </h1>
           <p
             className="max-w-md animate-fade-in-up text-sm leading-relaxed text-ink-3"
             style={{ animationDelay: "180ms" }}
           >
-            Control every desktop &amp; mobile build from one command center — instant version
-            kill-switches, Ed25519 challenge proofs, server-gated variables, and unlimited or
-            HWID-locked keys.
+            One console for every build — instant version kill-switches, signed
+            sessions, and unlimited or HWID-bound keys.
           </p>
           <div className="grid gap-3 sm:grid-cols-3">
             <div
@@ -246,7 +251,7 @@ export function LoginGate() {
                 <Lock className="h-4 w-4 text-brand-fg" />
               </div>
               <div className="mt-2.5 text-xs font-semibold text-ink-strong">Version Lock</div>
-              <div className="mt-0.5 text-[11px] text-ink-3">Block old builds instantly</div>
+              <div className="mt-0.5 text-[11px] text-ink-3">Kill old builds instantly</div>
             </div>
             <div
               className="glass-subtle stat-card animate-fade-in-up rounded-xl p-4"
@@ -256,7 +261,7 @@ export function LoginGate() {
                 <Activity className="h-4 w-4 text-emerald-fg" />
               </div>
               <div className="mt-2.5 text-xs font-semibold text-ink-strong">Live Scan</div>
-              <div className="mt-0.5 text-[11px] text-ink-3">Continuous heartbeat guard</div>
+              <div className="mt-0.5 text-[11px] text-ink-3">Heartbeat guard</div>
             </div>
             <div
               className="glass-subtle stat-card animate-fade-in-up rounded-xl p-4"
@@ -266,36 +271,34 @@ export function LoginGate() {
                 <InfinityIcon className="h-4 w-4 text-cyan-fg" />
               </div>
               <div className="mt-2.5 text-xs font-semibold text-ink-strong">Unlimited Keys</div>
-              <div className="mt-0.5 text-[11px] text-ink-3">Multi-PC or HWID bound</div>
+              <div className="mt-0.5 text-[11px] text-ink-3">Multi-PC or HWID</div>
             </div>
           </div>
         </div>
 
-        <div className="glass animate-fade-in-up relative mx-auto w-full max-w-md overflow-hidden rounded-2xl p-8">
+        <div className="glass ring-glow spotlight animate-fade-in-up relative mx-auto w-full max-w-md overflow-hidden rounded-2xl p-8">
           <div className="orb -right-16 -top-16 h-44 w-44 bg-brand-2/30" aria-hidden="true" />
 
           <div className="relative mb-6 grid grid-cols-2 gap-1.5 rounded-xl border border-line-strong bg-wash p-1">
             <span className="flex items-center justify-center gap-1.5 rounded-lg bg-brand-strong px-3 py-2 text-xs font-semibold text-white shadow-sm">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Admin Login
+              Admin
             </span>
             <Link
               href="/reseller"
               className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-ink-3 transition hover:bg-wash-2 hover:text-ink-strong"
             >
               <KeyRound className="h-3.5 w-3.5" />
-              Reseller Login
+              Reseller
             </Link>
           </div>
 
           <div className="relative mb-7 text-center">
-            <div className="logo-tile relative mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl">
+            <div className="logo-tile animate-float relative mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl">
               <ShieldCheck className="h-7 w-7 text-white" />
             </div>
-            <h2 className="text-2xl font-bold tracking-tight text-ink-strong">Admin Sign In</h2>
-            <p className="mt-1.5 text-sm text-ink-3">
-              Access your applications, version locks, and license keys.
-            </p>
+            <h2 className="text-2xl font-bold tracking-tight text-ink-strong">Welcome back</h2>
+            <p className="mt-1.5 text-sm text-ink-3">Sign in to your console.</p>
           </div>
 
           <form onSubmit={handleSubmit} className="relative space-y-4">
@@ -350,7 +353,7 @@ export function LoginGate() {
             )}
 
             {error && (
-              <div className="rounded-lg border border-red-2/25 bg-red-2/10 px-3 py-2 text-sm text-red-fg">
+              <div className="animate-shake rounded-lg border border-red-2/25 bg-red-2/10 px-3 py-2 text-sm text-red-fg">
                 {error}
               </div>
             )}
@@ -361,17 +364,8 @@ export function LoginGate() {
               className="btn-primary flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold"
             >
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-              {loading
-                ? "Verifying…"
-                : needs2FA
-                  ? "Verify code & sign in"
-                  : "Sign in to Dashboard"}
+              {loading ? "Signing in…" : needs2FA ? "Verify code" : "Sign in"}
             </button>
-
-            <div className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-ink-5">
-              <Lock className="h-3 w-3" />
-              Signed challenge · Ed25519 session · zero client-side secrets
-            </div>
           </form>
         </div>
       </div>
@@ -406,7 +400,7 @@ function SecurityModal({
   useEffect(() => {
     void getSecuritySettings()
       .then(setSettings)
-      .catch(() => toastError("Could not load security settings"));
+      .catch(() => toastError("Couldn't load security settings"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -432,7 +426,7 @@ function SecurityModal({
       await enableTwoFactor(code.trim());
       setSetup(null);
       setCode("");
-      toastSuccess("Two-factor authentication enabled");
+      toastSuccess("2FA enabled");
       setSettings(await getSecuritySettings());
     });
 
@@ -441,14 +435,14 @@ function SecurityModal({
       await disableTwoFactor(code.trim(), currentPassword);
       setCode("");
       setCurrentPassword("");
-      toastSuccess("Two-factor authentication disabled");
+      toastSuccess("2FA disabled");
       setSettings(await getSecuritySettings());
     });
 
   const handleChangePassword = () =>
     run(async () => {
       await changePassword(currentPassword, newPassword);
-      toastSuccess("Password changed — session revoked, signing in again");
+      toastSuccess("Password changed — please sign in again");
       // Server killed this token; fall back to the login screen.
       onSignedOut();
     });
@@ -461,7 +455,7 @@ function SecurityModal({
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="h-5 w-5 text-brand-fg" />
-            <h3 className="text-lg font-bold text-ink-strong">Security Center</h3>
+            <h3 className="text-lg font-bold text-ink-strong">Security</h3>
           </div>
           <button
             type="button"
@@ -483,7 +477,7 @@ function SecurityModal({
             <div className="rounded-xl border border-line bg-wash p-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold text-ink-strong">
-                  Two-factor authentication
+                  Two-factor auth
                 </span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
@@ -503,16 +497,13 @@ function SecurityModal({
                   disabled={busy}
                   className="btn-primary mt-3 w-full rounded-lg py-2 text-sm"
                 >
-                  Set up authenticator app
+                  Set up 2FA
                 </button>
               )}
 
               {setup && (
                 <div className="mt-3 space-y-3">
-                  <p className="text-xs text-ink-3">
-                    Scan this secret with Google Authenticator / Authy / 2FAS, then enter the
-                    6-digit code to activate.
-                  </p>
+                  <p className="text-xs text-ink-3">Scan with an authenticator app, then enter the 6-digit code.</p>
                   <code className="block break-all rounded-lg border border-brand-2/30 bg-brand-2/10 p-2.5 font-mono text-xs text-brand-fg">
                     {setup.secret}
                   </code>
@@ -522,7 +513,7 @@ function SecurityModal({
                     rel="noreferrer"
                     className="text-xs text-brand-fg underline"
                   >
-                    Open in authenticator app
+                    Open in app
                   </a>
                   <input
                     type="number"
@@ -539,7 +530,7 @@ function SecurityModal({
                     disabled={busy || code.trim().length !== 6}
                     className="btn-primary w-full rounded-lg py-2 text-sm"
                   >
-                    {busy ? "Activating…" : "Activate 2FA"}
+                    {busy ? "Activating…" : "Activate"}
                   </button>
                 </div>
               )}
@@ -578,9 +569,7 @@ function SecurityModal({
             {/* ── Password ────────────────────────── */}
             <div className="rounded-xl border border-line bg-wash p-4">
               <span className="text-sm font-semibold text-ink-strong">Change password</span>
-              <p className="mt-1 text-[11px] text-ink-4">
-                12+ characters, three character classes. Changing it revokes this session.
-              </p>
+              <p className="mt-1 text-[11px] text-ink-4">12+ characters, mixed case, number &amp; symbol.</p>
               <div className="mt-3 space-y-2.5">
                 <input
                   type="password"
@@ -604,7 +593,7 @@ function SecurityModal({
                   disabled={busy || !currentPassword || newPassword.length < 12}
                   className="btn-primary w-full rounded-lg py-2 text-sm"
                 >
-                  {busy ? "Rotating…" : "Update password"}
+                  {busy ? "Saving…" : "Update password"}
                 </button>
               </div>
             </div>

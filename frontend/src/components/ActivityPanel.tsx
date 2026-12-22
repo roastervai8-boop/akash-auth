@@ -11,16 +11,16 @@ type Kind = ActivityKind;
 const CONFIG = {
   logins: {
     title: "Login Details",
-    description: "Every key login attempt — username, PC name, platform, key, IP, and outcome.",
+    description: "Key logins — user, PC, platform, IP, outcome.",
     icon: LogIn,
-    empty: "No key logins recorded yet. Log in from your app and entries will appear here.",
+    empty: "No logins yet.",
     iconTone: "bg-emerald-2/15 text-emerald-fg ring-emerald-2/25",
   },
   runs: {
     title: "Run Details",
-    description: "EXE startup checks and live session scans — PC name, app version, and IP.",
+    description: "Startup checks and live scans — PC, version, IP.",
     icon: Monitor,
-    empty: "No app runs recorded yet. Launch your EXE and check-ins will appear here.",
+    empty: "No runs yet.",
     iconTone: "bg-cyan-2/15 text-cyan-fg ring-cyan-2/25",
   },
 } as const;
@@ -220,7 +220,7 @@ export function ActivityPanel({
   }, [rows, applicationId]);
 
   return (
-    <section className="glass rounded-2xl p-6">
+    <section className="glass spotlight rounded-2xl p-6">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <div className={cn("flex h-10 w-10 items-center justify-center rounded-xl ring-1", cfg.iconTone)}>

@@ -45,22 +45,20 @@ export function SdkQuickstartPanel() {
 
   return (
     <div className="space-y-5">
-      <section className="glass rounded-2xl p-6">
+      <section className="glass spotlight rounded-2xl p-6">
         <div className="mb-5 flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-2/15 text-indigo-fg ring-1 ring-indigo-2/25">
             <ShieldCheck className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-ink-strong">SDK & Anti-Crack Integration</h2>
-            <p className="text-xs text-ink-3">
-              Ed25519 verification, version lock, and main-page continuous scan — served from the server, never from the bundle.
-            </p>
+            <h2 className="text-base font-semibold text-ink-strong">SDK &amp; Anti-Crack</h2>
+            <p className="text-xs text-ink-3">Ed25519 verification, version lock, and live scan.</p>
           </div>
         </div>
 
         {loading ? (
           <div className="flex items-center gap-2 py-6 text-sm text-ink-3">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading applications...
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
           </div>
         ) : (
           <div className="space-y-4">

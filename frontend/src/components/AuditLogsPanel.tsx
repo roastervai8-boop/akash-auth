@@ -62,17 +62,15 @@ export function AuditLogsPanel({
   }, [logs, filter, applicationId]);
 
   return (
-    <section className="glass rounded-2xl p-6">
+    <section className="glass spotlight rounded-2xl p-6">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-2/15 text-emerald-fg ring-1 ring-emerald-2/25">
             <Activity className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-ink-strong">Security &amp; Audit Trail</h2>
-            <p className="text-xs text-ink-3">
-              Latest 100 admin actions, version bumps, key updates, HWID resets, and session revocations.
-            </p>
+            <h2 className="text-base font-semibold text-ink-strong">Audit Logs</h2>
+            <p className="text-xs text-ink-3">Last 100 admin actions.</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

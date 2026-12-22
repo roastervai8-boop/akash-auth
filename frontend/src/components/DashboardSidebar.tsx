@@ -133,11 +133,11 @@ function AppSwitcher({ applications, activeAppId, onChange }: AppSwitcherProps) 
         <div
           role="listbox"
           aria-label="Active application"
-          className="animate-fade-in absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-72 overflow-y-auto rounded-xl border border-line-strong bg-[var(--c-menu)] p-1 shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
+          className="animate-scale-in absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-72 origin-top overflow-y-auto rounded-xl border border-line-strong bg-[var(--c-menu)] p-1 shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
         >
           {applications.length === 0 && (
             <div className="px-3 py-2.5 text-xs text-ink-4">
-              No applications yet — create one first.
+              No applications yet.
             </div>
           )}
           {applications.map((app) => {
@@ -238,7 +238,7 @@ export function DashboardSidebar({
               </span>
             </div>
             <div className="mt-0.5 text-[10px] uppercase tracking-[0.22em] text-ink-4">
-              Security Console
+              Console
             </div>
           </div>
           <button
@@ -254,7 +254,7 @@ export function DashboardSidebar({
         {/* ── Active application ─────────────────────────────── */}
         <div className="px-4 pb-2 pt-5">
           <div className="mb-2.5 px-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-ink-4">
-            Active Application
+            Application
           </div>
           <AppSwitcher
             applications={applications}
