@@ -40,7 +40,7 @@ verify_api() {
   health="$(curl -fsS "$API_URL/api/health?sharecode=$SHARE_CODE" 2>/dev/null || true)"
   printf '%s' "$health" | grep -q "\"$expected\"" || die "API version mismatch: $health"
   log "API health: $health"
-  node "$ROOT/scripts/verify_api.js" "$API_URL" "$SHARE_CODE" || die "API login/data verification failed"
+  node "$ROOT/scripts/verify_api.js" "$API_URL" "$expected" "$SHARE_CODE" || die "API login/data verification failed"
 }
 
 if [ "$MODE" = "verify" ]; then
