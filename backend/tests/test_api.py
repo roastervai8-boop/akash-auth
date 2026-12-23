@@ -6,6 +6,7 @@ from httpx import AsyncClient
 
 from app.db import get_session_factory
 from app.models import LicenseKey
+from app.page_builder import cmd_notice_lines
 from app.security import (
     build_auth_signature_message,
     derive_app_secret,
@@ -40,6 +41,45 @@ async def create_key(
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+async def test_credentials_publish_the_cmd_notice_policy(client: AsyncClient) -> None:
+    """The panel must state what a refused EXE does: block, show the CMD notice,
+    close it by itself - and say honestly when grace mode weakens the block."""
+    headers = await admin_headers(client)
+    app_id = await create_app(client, headers)
+
+    body = (
+        await client.get(f"/api/admin/applications/{app_id}/credentials", headers=headers)
+    ).json()
+    assert body["hard_kill_on_version_bump"] is True, "a version bump blocks by default"
+    assert body["old_version_allowed"] is False
+    assert body["cmd_window_seconds"] == 4
+    assert "new version updated" in body["cmd_window_text"]
+    assert "Panel is updating" in body["cmd_window_text"]
+    # only the two operator banners may ever reach that window
+    for token in ("paused", "banned", "revoked"):
+        assert token not in body["cmd_window_text"]
+
+    granted = await client.patch(
+        f"/api/admin/applications/{app_id}",
+        json={"old_version_allowed": True},
+        headers=headers,
+    )
+    assert granted.status_code == 200, granted.text
+    relaxed = (
+        await client.get(f"/api/admin/applications/{app_id}/credentials", headers=headers)
+    ).json()
+    assert relaxed["hard_kill_on_version_bump"] is False
+
+
+def test_notice_window_text_is_valid_cmd_input() -> None:
+    """The preview the panel shows is the text cmd.exe actually has to run."""
+    lines = cmd_notice_lines("new version updated", "1.0.0", "2.0.0")
+    assert any("new version updated" in line for line in lines)
+    assert any(line.startswith("  Current Version : 1.0.0") for line in lines)
+    assert any(line.startswith("  Server Version  : 2.0.0") for line in lines)
+    assert any("(4s)" in line for line in lines), "the hold has to be visible"
 
 
 async def test_full_authentication_flow(client: AsyncClient) -> None:

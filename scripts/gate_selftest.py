@@ -14,6 +14,8 @@ Usage (needs the backend venv for httpx / cryptography / sqlalchemy):
     backend\\.venv\\Scripts\\python.exe scripts\\gate_selftest.py
 
 Set AKASH_SELFTEST_KEEP=1 to keep the temp workdir for inspection.
+Set AKASH_CMD_POPUP=1 to also watch the self-closing CMD notice window on this
+desktop; it is off here by default, and scripts\\cmd_window_check.py covers it.
 """
 
 from __future__ import annotations
@@ -295,6 +297,9 @@ def run_client(hold_seconds: float) -> tuple[subprocess.Popen, list[dict]]:
         "AKASH_HOLD_SECONDS": str(hold_seconds),
         "PYTHONUNBUFFERED": "1",
     })
+    # The CMD notice is a desktop window. The selftest only reads stdout, so keep
+    # the popups off unless someone explicitly asks to watch them.
+    env.setdefault("AKASH_CMD_POPUP", "0")
     proc = subprocess.Popen(
         [str(PY), "selftest_app.py"], cwd=str(CLIENT_DIR), env=env,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,

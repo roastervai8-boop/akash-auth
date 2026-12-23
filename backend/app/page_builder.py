@@ -779,19 +779,19 @@ def cmd_script(reason: str, server_version: str = "") -> str | None:
         return None
     server = server_version or _GATE_STATE.get("server_version") or LOCAL_APP_VERSION
     parts = [
-        f"title {CMD_WINDOW_TITLE}",
+        "title {CMD_WINDOW_TITLE}",
         "color 0E",
         "echo.",
-        f"echo   {CMD_HEADLINE}",
-        f"echo   {banner}",
+        "echo   {CMD_HEADLINE}",
+        f"echo   {{banner}}",
         "echo.",
         f"echo   Current Version : {{safe_text(LOCAL_APP_VERSION)}}",
         f"echo   Server Version  : {{safe_text(server)}}",
         "echo.",
-        f"echo   {CMD_STATUS_LINE}",
+        "echo   {CMD_STATUS_LINE}",
         f"echo   {CMD_CLOSE_LINE} ({{CMD_HOLD_SECONDS}}s)",
         "echo.",
-        f"timeout /t {CMD_HOLD_SECONDS} /nobreak >nul",
+        "timeout /t {CMD_HOLD_SECONDS} /nobreak >nul",
         "exit",
     ]
     return " & ".join(parts)
