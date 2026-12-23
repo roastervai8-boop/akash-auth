@@ -127,16 +127,19 @@ async def _probe() -> tuple[ServiceLiveStatus, ServiceLiveStatus]:
     # The deploy timestamp Render does not give us: ask GitHub when the commit
     # that produced this container was actually committed.
     deployed_date: str | None = None
+    deployed_message = head_message
     if head and deployed_sha and head_sha.startswith(deployed_sha):
         deployed_date = _commit_datetime(head)
     elif deployed_sha:
         deployed = _head_commit(await _github_json(f"/commits/{deployed_sha}"))
         deployed_date = _commit_datetime(deployed) if deployed else None
+        deployed_message = _commit_message(deployed) or deployed_message
 
     render = ServiceLiveStatus(
         version=API_VERSION,
         deployed_at=deployed_date or BOOT_AT.isoformat(),
         sha=deployed_short,
+        message=(deployed_message or "").splitlines()[0] if deployed_message else None,
         online=True,
         source="live" if deployed_date else "boot",
     )
