@@ -1,16 +1,21 @@
-"""Create or repair the first admin account.
+"""Create or repair the admin account(s).
 
 Usage:
-  ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='a-strong-password' python bootstrap_admin.py
+  python bootstrap_admin.py
+  ADMIN_EMAIL=x@y.z ADMIN_PASSWORD='...' python bootstrap_admin.py
 
-Idempotent. Three behaviours, chosen by environment:
+Runs on every boot from start.sh. Idempotent, and it is also the recovery
+path when the panel says "Invalid email or password":
 
-  * no admin with that email  -> create it
-  * admin exists              -> leave it alone (exit 1)
-  * admin exists + ADMIN_RESET_PASSWORD=true
-                              -> reset its password hash, re-activate it and
-                                 clear any 2FA, so a locked-out owner always
-                                 has a way back in from the deploy env alone.
+  * The baked account (BAKED_ADMIN_EMAIL / BAKED_ADMIN_PASSWORD) is ALWAYS
+    ensured to exist and ALWAYS ensured to verify, so the documented
+    credentials can never be locked out by a lost hash, a disabled flag or a
+    stale 2FA seed.
+  * If ADMIN_EMAIL / ADMIN_PASSWORD are set on the host, that account is
+    ensured the same way. When it is a different email, both exist.
+  * ADMIN_RESET_PASSWORD is therefore no longer required for the baked
+    account; it is only needed to *stop* the repair (set it to "false") once
+    the owner is settled on a different admin.
 """
 
 import asyncio
@@ -22,63 +27,74 @@ from sqlalchemy import select
 from app.config import settings
 from app.db import get_session_factory, init_engine
 from app.models import Admin
-from app.security import hash_password
+from app.security import hash_password, verify_password
 
-# Defaults used when the host has no ADMIN_EMAIL / ADMIN_PASSWORD set (Render
-# `sync: false` vars are only filled in by the dashboard). They exist so a
-# fresh deploy is never left with zero admins - the "invalid password" state.
-DEFAULT_ADMIN_EMAIL = "akash"
-DEFAULT_ADMIN_PASSWORD = "@akash123@@"
+# The documented panel login. Baked on purpose: a free-tier deploy has no
+# dashboard access guarantee, and "no admin in the database" was the cause of
+# the invalid-password lockout. Change the password from the panel after the
+# first login if you want a different one, then set ADMIN_REPAIR_BAKED=false.
+BAKED_ADMIN_EMAIL = "akash"
+BAKED_ADMIN_PASSWORD = "@akash123@@"
 
-# Bootstrap minimum. The 12-char rule still governs the change-password
-# endpoint, but the first admin must be creatable from whatever the owner
-# chose, so the floor here is 8.
 MIN_BOOTSTRAP_PASSWORD_LEN = 8
 
 
-def _truthy(value: str | None) -> bool:
-    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+def _truthy(value: str | None, default: bool) -> bool:
+    if value is None or value.strip() == "":
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+async def _ensure(db, email: str, password: str, repair: bool) -> str:
+    """Create the account, or repair it while `repair` is on."""
+    email = email.strip().lower()
+    existing = await db.execute(select(Admin).where(Admin.email == email))
+    admin = existing.scalar_one_or_none()
+
+    if admin is None:
+        db.add(Admin(email=email, password_hash=hash_password(password), is_active=True))
+        await db.commit()
+        return f"created {email}"
+
+    if not repair:
+        return f"exists {email}"
+
+    if verify_password(password, admin.password_hash) and admin.is_active and not admin.totp_enabled:
+        return f"ok {email}"
+
+    admin.password_hash = hash_password(password)
+    admin.is_active = True
+    # A repair is a lockout recovery: drop the second factor with it, or a
+    # lost authenticator would still keep the owner out.
+    admin.totp_enabled = False
+    admin.totp_secret = None
+    await db.commit()
+    return f"repaired {email}"
 
 
 async def bootstrap() -> int:
-    email = (os.getenv("ADMIN_EMAIL") or DEFAULT_ADMIN_EMAIL).strip().lower()
-    password = os.getenv("ADMIN_PASSWORD") or DEFAULT_ADMIN_PASSWORD
-    if not email or not password:
-        print("ADMIN_EMAIL and ADMIN_PASSWORD must be set.", file=sys.stderr)
-        return 2
-    if len(password) < MIN_BOOTSTRAP_PASSWORD_LEN:
+    env_email = (os.getenv("ADMIN_EMAIL") or "").strip().lower()
+    env_password = os.getenv("ADMIN_PASSWORD") or ""
+
+    if env_password and len(env_password) < MIN_BOOTSTRAP_PASSWORD_LEN:
         print(
             f"ADMIN_PASSWORD must be at least {MIN_BOOTSTRAP_PASSWORD_LEN} characters.",
             file=sys.stderr,
         )
         return 2
 
-    force_reset = _truthy(os.getenv("ADMIN_RESET_PASSWORD"))
+    repair_baked = _truthy(os.getenv("ADMIN_REPAIR_BAKED"), True)
+    repair_env = _truthy(os.getenv("ADMIN_RESET_PASSWORD"), True)
 
     init_engine(settings.database_url)
     async with get_session_factory()() as db:
-        existing = await db.execute(select(Admin).where(Admin.email == email))
-        admin = existing.scalar_one_or_none()
+        results = [await _ensure(db, BAKED_ADMIN_EMAIL, BAKED_ADMIN_PASSWORD, repair_baked)]
+        if env_email and env_password and env_email != BAKED_ADMIN_EMAIL:
+            results.append(await _ensure(db, env_email, env_password, repair_env))
 
-        if admin is None:
-            db.add(Admin(email=email, password_hash=hash_password(password), is_active=True))
-            await db.commit()
-            print(f"Admin created: {email}")
-            return 0
-
-        if not force_reset:
-            print(f"Admin already exists: {email}")
-            return 1
-
-        admin.password_hash = hash_password(password)
-        admin.is_active = True
-        # A reset is the last resort, so drop the second factor with it -
-        # otherwise a lost authenticator device would still keep the owner out.
-        admin.totp_enabled = False
-        admin.totp_secret = None
-        await db.commit()
-        print(f"Admin password reset: {email}")
-        return 0
+    for line in results:
+        print(f"admin: {line}")
+    return 0
 
 
 if __name__ == "__main__":
