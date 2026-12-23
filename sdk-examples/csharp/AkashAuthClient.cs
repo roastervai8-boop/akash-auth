@@ -90,8 +90,8 @@ public static class KillSwitch
         "APP_NOT_FOUND" or "INVALID_APP" or "APP_DISABLED" => true,
         "KEY_PAUSED" or "KEY_INACTIVE" or "KEY_BANNED" or "KEY_EXPIRED" => true,
         "KEY_DELETED" or "KEY_NOW_INVALID" or "INVALID_KEY" => true,
-        "SESSION_REVOKED" or "SESSION_INVALID" => true,
-        "DEVICE_BANNED" => true,
+        "SESSION_REVOKED" or "SESSION_INVALID" or "SESSION_EXPIRED" => true,
+        "DEVICE_BANNED" or "DEVICE_MISMATCH" => true,
         "INVALID_SERVER_SIGNATURE" => true,
         _ => false,
     };

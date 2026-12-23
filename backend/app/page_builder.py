@@ -197,6 +197,7 @@ inline std::string describe(const std::string& reason) {{
     if (reason == "APP_NOT_FOUND" ||
         reason == "INVALID_APP")      return "application deleted";
     if (reason == "APP_DISABLED")       return "application closed by admin";
+    if (reason == "APP_SECRET_INVALID") return "application secret rejected";
     if (reason == "KEY_PAUSED")         return "paused";
     if (reason == "KEY_INACTIVE")       return "inactive";
     if (reason == "KEY_BANNED")         return "blacklisted / banned";
@@ -204,8 +205,14 @@ inline std::string describe(const std::string& reason) {{
     if (reason == "KEY_DELETED" ||
         reason == "KEY_NOW_INVALID")    return "key deleted";
     if (reason == "INVALID_KEY")        return "invalid key";
+    if (reason == "KEY_APP_MISMATCH")   return "key belongs to another application";
+    if (reason == "DEVICE_MISMATCH")    return "device mismatch";
+    if (reason == "DEVICE_LIMIT_REACHED") return "device limit reached";
+    if (reason == "DEVICE_BOUND_TO_OTHER_KEY") return "device bound to another key";
     if (reason == "DEVICE_BANNED")      return "device banned";
     if (reason == "SESSION_REVOKED")    return "session revoked by admin";
+    if (reason == "SESSION_EXPIRED")    return "session expired";
+    if (reason == "SESSION_INVALID")    return "session invalid";
     if (reason == "INVALID_SERVER_SIGNATURE") return "server signature invalid";
     return reason;
 }}
@@ -237,7 +244,9 @@ inline bool fatal(const std::string& reason) {{
            reason == "KEY_INACTIVE"     || reason == "KEY_BANNED" ||
            reason == "KEY_EXPIRED"      || reason == "KEY_DELETED" ||
            reason == "KEY_NOW_INVALID"  || reason == "INVALID_KEY" ||
-           reason == "SESSION_REVOKED"  || reason == "DEVICE_BANNED" ||
+           reason == "SESSION_REVOKED"  || reason == "SESSION_INVALID" ||
+           reason == "SESSION_EXPIRED"  || reason == "DEVICE_MISMATCH" ||
+           reason == "DEVICE_BANNED"     ||
            reason == "INVALID_SERVER_SIGNATURE";
 }}
 
@@ -270,7 +279,6 @@ inline GateResult unlock(const std::string& license_key,
     const std::string app_probe = auth.verifyApplication();
     if (app_probe.find("\\"valid\\":true") == std::string::npos) {{
         out.reason = reason_of(app_probe, "APP_REJECTED");
-        print_cmd(out.reason);   // "application deleted" when the row is gone
         return out;
     }}
 
@@ -339,7 +347,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {{
         license_key, username, hardware_id);
 
     if (!gate.ok) {{
-        MessageBoxA(nullptr, ("AKASH AUTH: " + gate.reason).c_str(),
+        // Single choke point for the CMD: prints "application deleted" when the
+        // application row is gone, stays silent for every other reason.
+        akash_gate::print_cmd(gate.reason);
+        MessageBoxA(nullptr, akash_gate::describe(gate.reason).c_str(),
                     "AKASH AUTH", MB_ICONERROR);
         return 1;   // the main page never opens
     }}
@@ -407,7 +418,8 @@ public static class AkashMainGate
         // 3. Continuous main-page scan: ban / version change closes the app.
         using var scanner = client.StartMainPageScanner(session, reason =>
         {{
-            MessageBox.Show($"Access closed: {{reason}}", "AKASH AUTH");
+            KillSwitch.Print(reason);   // CMD: only the two operator lines
+            MessageBox.Show(KillSwitch.Describe(reason), "AKASH AUTH");
             Environment.Exit(1);
         }});
 
@@ -444,7 +456,10 @@ public partial class MainForm : Form
 
         if (!gate.Ok)
         {{
-            MessageBox.Show($"AKASH AUTH: {{gate.Reason}}", "AKASH AUTH");
+            // CMD gets the operator line only for a version bump or a deleted
+            // application; the window carries the real reason text.
+            KillSwitch.Print(gate.Reason);
+            MessageBox.Show(KillSwitch.Describe(gate.Reason), "AKASH AUTH");
             Environment.Exit(1);
             return;
         }}
@@ -487,6 +502,7 @@ _KILL_TEXT = {{
     "APP_NOT_FOUND": "application deleted",
     "INVALID_APP": "application deleted",
     "APP_DISABLED": "application closed by admin",
+    "APP_SECRET_INVALID": "application secret rejected",
     "KEY_PAUSED": "paused",
     "KEY_INACTIVE": "inactive",
     "KEY_BANNED": "blacklisted / banned",
@@ -494,8 +510,14 @@ _KILL_TEXT = {{
     "KEY_DELETED": "key deleted",
     "KEY_NOW_INVALID": "key deleted",
     "INVALID_KEY": "invalid key",
-    "SESSION_REVOKED": "session revoked by admin",
+    "KEY_APP_MISMATCH": "key belongs to another application",
+    "DEVICE_MISMATCH": "device mismatch",
+    "DEVICE_LIMIT_REACHED": "device limit reached",
+    "DEVICE_BOUND_TO_OTHER_KEY": "device bound to another key",
     "DEVICE_BANNED": "device banned",
+    "SESSION_REVOKED": "session revoked by admin",
+    "SESSION_EXPIRED": "session expired",
+    "SESSION_INVALID": "session invalid",
     "INVALID_SERVER_SIGNATURE": "server signature invalid",
 }}
 
@@ -1098,6 +1120,10 @@ real trust anchor.
      the existing visual language.
    - Show a clear, human-readable reason when the gate closes the app
      (expired key, wrong device, banned, version mismatch, network down).
+   - The console / CMD is allowed to print exactly two lines and nothing else:
+     "new version updated" (OUTDATED_VERSION / VERSION_REQUIRED) and
+     "application deleted" (APP_NOT_FOUND / INVALID_APP). Every other reason is
+     rendered inside the app window only - never echoed to the console.
    - Do not leave TODOs, placeholders or dead code.
 
 ## 4. The integration files
@@ -1121,6 +1147,7 @@ shown. SDK source: {tgt.sdk_file}.
 - [ ] Tampered / unsigned server responses are rejected
 - [ ] Version change on the website closes the running app
 - [ ] Banned or expired key closes the app with a clear message
+- [ ] Console output is limited to "new version updated" / "application deleted"
 - [ ] No secret or token is written to logs or the interface
 - [ ] The project builds and runs cleanly
 """

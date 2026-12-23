@@ -9,5 +9,5 @@
  * Displayed in the header chip, footer, login hero badge, and dashboard hero.
  * Keep it in sync with the commit that ships the update.
  */
-export const SITE_VERSION = "2.17.9";
+export const SITE_VERSION = "2.17.10";
 export const SITE_VERSION_LABEL = `v${SITE_VERSION}`;
