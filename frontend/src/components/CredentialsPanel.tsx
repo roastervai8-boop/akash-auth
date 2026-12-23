@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Loader2, ShieldCheck, Terminal } from "lucide-react";
 import { getCredentials, type ApiError, type Credentials } from "@/lib/api";
-import { copyToClipboard } from "@/lib/utils";
+import { cn, copyToClipboard } from "@/lib/utils";
 import { useToast } from "@/components/Toast";
 
 interface Props {
@@ -16,6 +16,8 @@ const FIELDS: Array<{ key: keyof Credentials; label: string; hint: string; secre
   { key: "api_url", label: "API_URL", hint: "Server endpoint base URL" },
   { key: "version", label: "REQUIRED_VERSION", hint: "Current enforced application version" },
   { key: "heartbeat_interval_sec", label: "HEARTBEAT_INTERVAL_SEC", hint: "Main-page continuous scan interval" },
+  { key: "hard_kill_on_version_bump", label: "HARD_KILL_ON_VERSION_BUMP", hint: "true = an older .exe is refused at login and killed while running" },
+  { key: "cmd_window_seconds", label: "CMD_WINDOW_SECONDS", hint: "How long the refused .exe keeps its CMD notice open before it closes itself" },
   { key: "product_id", label: "PRODUCT_ID", hint: "Public product identifier" },
   { key: "public_key", label: "PUBLIC_KEY", hint: "Application correlation key" },
   { key: "app_secret", label: "APP_SECRET", hint: "Server-side only — never embed in .exe", secret: true },
@@ -163,6 +165,44 @@ export function CredentialsPanel({ applicationId }: Props) {
             </div>
           );
         })}
+      </div>
+
+      {/* The refused .exe still has to explain itself: a CMD notice that closes itself. */}
+      <div className="mt-4 rounded-xl border border-line bg-well p-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <h4 className="flex items-center gap-2 text-sm font-semibold text-ink-strong">
+            <Terminal className="h-4 w-4 text-brand-fg" />
+            CMD Notice Window on Version Change
+          </h4>
+          <span
+            className={cn(
+              "inline-flex w-fit items-center rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider",
+              credentials.hard_kill_on_version_bump
+                ? "border-emerald-2/30 bg-emerald-2/10 text-emerald-fg"
+                : "border-amber-2/30 bg-amber-2/10 text-amber-fg",
+            )}
+          >
+            {credentials.hard_kill_on_version_bump
+              ? "Version bump blocks the EXE"
+              : "Grace mode — older EXE still runs"}
+          </span>
+        </div>
+
+        <p className="mt-2 text-xs leading-relaxed text-ink-3">
+          Change <code className="text-brand-fg">REQUIRED_VERSION</code> and an older client cannot
+          start: the gate runs before any window opens, the process exits, and it pops one CMD window
+          that holds for <code className="text-brand-fg">{credentials.cmd_window_seconds} seconds</code>{" "}
+          and then closes itself. Only the two operator lines ever reach a console.
+          {credentials.hard_kill_on_version_bump
+            ? " A copy that is already running dies on its next heartbeat scan."
+            : " Grace mode is on — turn it off under Application settings to make the bump a hard block."}
+        </p>
+
+        {credentials.cmd_window_text && (
+          <pre className="mt-3 overflow-x-auto rounded-lg border border-line bg-black/35 p-3 font-mono text-[11px] leading-relaxed text-emerald-fg">
+            {credentials.cmd_window_text}
+          </pre>
+        )}
       </div>
     </div>
   );

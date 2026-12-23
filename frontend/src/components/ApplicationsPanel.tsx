@@ -722,7 +722,10 @@ export function ApplicationsPanel({
                           <strong>Running EXEs are terminated</strong> on their next heartbeat scan —
                           hard kill-switch (default).
                         </>
-                      )}
+                      )}{" "}
+                      A refused build opens exactly one CMD window that prints{" "}
+                      <code className="text-brand-fg">new version updated</code> with both version
+                      numbers, says the panel is updating, and closes itself after 4 seconds.
                     </div>
                   </div>
                 </div>

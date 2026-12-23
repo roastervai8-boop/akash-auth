@@ -93,6 +93,11 @@ export interface Credentials {
   version: string;
   enforce_version: boolean;
   heartbeat_interval_sec: number;
+  /** Kill-switch notice policy, served by the API (never built in the bundle). */
+  old_version_allowed: boolean;
+  hard_kill_on_version_bump: boolean;
+  cmd_window_seconds: number;
+  cmd_window_text: string;
 }
 
 export interface AppVariable {

@@ -4,11 +4,14 @@ The owner's requirement is exact: the CMD/console may print only two things —
 `new version updated` for a version bump and `application deleted` for a deleted
 application. Every other rejection reason belongs inside the app window.
 
-These tests execute the generated Python gate for real (the console rule is
-behaviour, not a comment) and assert on the generated C++/C# text, which cannot
-be executed here.
+For those same two reasons the client also opens a real CMD notice window that
+prints the banner plus both version numbers and closes itself after 4 seconds, so
+a blocked launch explains itself. These tests execute the generated Python gate
+for real (both rules are behaviour, not a comment) and assert on the generated
+C++/C# text, which cannot be executed here.
 """
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -67,6 +70,30 @@ class _StubOS:
     def _exit(code: int) -> None:
         raise SystemExit(code)
 
+    # show_cmd() reads this for the AKASH_CMD_POPUP opt-out.
+    environ: dict[str, str] = {}
+
+
+class _StubSubprocess:
+    """Records the notice window the gate would open, without touching a desktop."""
+
+    CREATE_NEW_CONSOLE = 0x00000010
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], dict]] = []
+
+    def Popen(self, argv, **kwargs) -> None:  # noqa: N802 - mirrors subprocess.Popen
+        self.calls.append((list(argv), kwargs))
+        return None
+
+
+class _StubSys:
+    """Claims to be Windows so the CMD notice path is exercised on every host."""
+
+    platform = "win32"
+    stdout = sys.stdout
+    stderr = sys.stderr
+
 
 def _load_python_gate() -> dict:
     """Exec the generated gate module up to the network call."""
@@ -78,7 +105,11 @@ def _load_python_gate() -> dict:
     )
     namespace: dict = {}
     exec(compile(body, "akash_main_gate.py", "exec"), namespace)  # noqa: S102 - generated code we own
+    stub = _StubSubprocess()
     namespace["os"] = _StubOS
+    namespace["subprocess"] = stub
+    namespace["sys"] = _StubSys
+    namespace["spawn_calls"] = stub.calls
     return namespace
 
 
@@ -132,6 +163,83 @@ def test_python_gate_kills_the_process_not_just_the_thread() -> None:
 
 
 # ---------------------------------------------------------------------------
+# CMD notice window - opens on the two banner reasons, closes itself after 4s
+# ---------------------------------------------------------------------------
+
+
+def test_python_gate_notice_window_holds_four_seconds_then_closes() -> None:
+    gate = _load_python_gate()
+    assert gate["CMD_HOLD_SECONDS"] == 4
+    script = gate["cmd_script"]("OUTDATED_VERSION", "2.0.0")
+    assert script is not None, "a refused build has to explain itself"
+    assert script.startswith("title AKASH AUTH")
+    assert "new version updated" in script
+    assert "Current Version : 1.0.0" in script
+    assert "Server Version  : 2.0.0" in script
+    assert "Panel is updating" in script
+    assert "timeout /t 4 /nobreak >nul" in script, "the window must close itself"
+    assert script.endswith("exit")
+
+
+def test_python_gate_notice_window_runs_detached_so_the_exe_dies_at_once() -> None:
+    """cmd.exe is a child with its own console: the refused process never waits."""
+    gate = _load_python_gate()
+    with pytest.raises(SystemExit):
+        gate["_kill_switch"]("OUTDATED_VERSION")
+    assert len(gate["spawn_calls"]) == 1
+    argv, kwargs = gate["spawn_calls"][0]
+    assert argv[:2] == ["cmd.exe", "/c"]
+    assert "new version updated" in argv[2]
+    assert kwargs["creationflags"] == _StubSubprocess.CREATE_NEW_CONSOLE
+
+
+@pytest.mark.parametrize("reason", WINDOW_ONLY_REASONS)
+def test_python_gate_never_opens_a_cmd_window_for_a_window_reason(capsys, reason: str) -> None:
+    gate = _load_python_gate()
+    assert gate["cmd_script"](reason, "2.0.0") is None
+    with pytest.raises(SystemExit):
+        gate["_kill_switch"](reason)
+    assert gate["spawn_calls"] == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+
+
+def test_python_gate_deleted_app_notice_carries_only_its_own_banner() -> None:
+    gate = _load_python_gate()
+    script = gate["cmd_script"]("APP_NOT_FOUND", "")
+    assert script is not None
+    assert "application deleted" in script
+    for token in ("paused", "banned", "revoked", "expired"):
+        assert token not in script
+
+
+def test_notice_window_strips_cmd_metacharacters_from_a_version() -> None:
+    """The version string comes from a server field: it may never add commands."""
+    gate = _load_python_gate()
+    script = gate["cmd_script"]("OUTDATED_VERSION", "2.0.0 & del C:\\*")
+    assert "& del" not in script
+    assert "*" not in script
+    assert script.count("&") == script.count(" & "), "only the joiners may survive"
+
+
+def test_notice_window_stays_off_for_headless_runs() -> None:
+    """AKASH_CMD_POPUP=0 keeps CI and the gate selftest off the desktop."""
+    gate = _load_python_gate()
+    _StubOS.environ["AKASH_CMD_POPUP"] = "0"
+    try:
+        gate["show_cmd"]("OUTDATED_VERSION", "2.0.0")
+    finally:
+        _StubOS.environ.pop("AKASH_CMD_POPUP", None)
+    assert gate["spawn_calls"] == []
+
+
+def test_python_gate_remembers_the_required_version_for_the_notice() -> None:
+    gate = _load_python_gate()
+    gate["remember_server_version"]({"required_version": "3.1.4"})
+    assert "Server Version  : 3.1.4" in gate["cmd_script"]("VERSION_REQUIRED", "")
+
+
+# ---------------------------------------------------------------------------
 # Generated C++ gate - static text
 # ---------------------------------------------------------------------------
 
@@ -164,7 +272,22 @@ def test_cpp_gate_routes_window_reasons_to_the_message_box() -> None:
 def test_cpp_entry_point_prints_through_the_gate() -> None:
     source = _snippet("main_entry.cpp", "cpp")
     assert "akash_gate::print_cmd(gate.reason);" in source
+    assert "akash_gate::show_cmd(gate.reason);" in source
     assert "MessageBoxA(nullptr, akash_gate::describe(gate.reason)" in source
+
+
+def test_cpp_gate_opens_a_self_closing_notice_window() -> None:
+    source = _snippet("akash_main_gate.h", "cpp")
+    assert "inline constexpr int cmd_hold_seconds = 4;" in source
+    assert "inline std::string cmd_script(const std::string& reason" in source
+    assert '" & timeout /t " + hold + " /nobreak >nul"' in source
+    assert "CREATE_NEW_CONSOLE" in source
+    assert "Panel is updating" in source
+    assert 'if (banner.empty()) return std::string();' in source
+    # both choke points route through the gate
+    scanner = source[source.index("startMainPageScanner"):]
+    assert "show_cmd(reason);" in scanner
+    assert "window-only" in source  # the rule is written down where it is enforced
 
 
 def test_cpp_gate_survives_the_sdk_exception() -> None:
@@ -199,11 +322,26 @@ def test_python_gate_survives_the_sdk_exception() -> None:
 def test_generated_csharp_gate_uses_the_kill_switch() -> None:
     gate = _snippet("AkashMainGate.cs", "csharp")
     assert "KillSwitch.Print(reason);" in gate
+    assert "KillSwitch.ShowCmd(reason, AppVersion, ServerVersion);" in gate
+    assert 'public const string AppVersion = "1.0.0";' in gate
     assert "MessageBox.Show(KillSwitch.Describe(reason)" in gate
 
     wiring = _snippet("MainForm.cs", "csharp")
     assert "KillSwitch.Print(gate.Reason);" in wiring
+    assert "KillSwitch.ShowCmd(gate.Reason, AkashMainGate.AppVersion, AkashMainGate.ServerVersion);" in wiring
     assert "MessageBox.Show(KillSwitch.Describe(gate.Reason)" in wiring
+
+
+def test_csharp_kill_switch_opens_a_self_closing_notice_window() -> None:
+    source = CSHARP_SDK.read_text(encoding="utf-8")
+    body = source[source.index("public static string CmdScript("):
+                  source.index("public sealed class AuthException")]
+    assert "public const int CmdHoldSeconds = 4;" in source
+    assert "ConsoleBanner(reason)" in body, "only the two banners may open a window"
+    assert '"paused"' not in body
+    assert "timeout /t " in body
+    assert "OperatingSystem.IsWindows()" in body
+    assert "AKASH_CMD_POPUP" in body
 
 
 def test_csharp_kill_switch_prints_only_two_lines() -> None:
