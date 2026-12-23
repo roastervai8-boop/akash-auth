@@ -306,6 +306,7 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
             {tab === "runs" && <ActivityPanel kind="runs" applicationId={activeAppId} />}
             {tab === "logins" && <ActivityPanel kind="logins" applicationId={activeAppId} />}
             {tab === "sdk" && <SdkQuickstartPanel />}
+            {tab === "deploy" && <DeployStatusPanel />}
             {tab === "audit" && <AuditLogsPanel applicationId={activeAppId} />}
           </div>
 
