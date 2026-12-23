@@ -29,10 +29,15 @@ services:
         generateValue: true
       - key: SECURE_COOKIE
         value: "true"
+      # Repair switch: while ADMIN_RESET_PASSWORD is true, every boot rewrites
+      # the admin password to ADMIN_PASSWORD (and clears 2FA). Set it to false
+      # from the dashboard once you have logged in and changed the password.
       - key: ADMIN_EMAIL
-        sync: false
+        value: akash
       - key: ADMIN_PASSWORD
-        sync: false
+        value: "@akash123@@"
+      - key: ADMIN_RESET_PASSWORD
+        value: "true"
       - key: PUBLIC_API_URL
         value: https://akash-auth-api.onrender.com
       - key: ALLOWED_ORIGINS
