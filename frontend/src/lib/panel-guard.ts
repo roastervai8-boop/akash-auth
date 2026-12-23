@@ -151,7 +151,11 @@ export function __devUnlockPanel(): string {
     "ZGV2LWZvcmdlZC1zaWduYXR1cmUtbmV2ZXItdmFsaWQ",
   ].join(".");
   if (typeof window !== "undefined") {
-    window.sessionStorage.setItem(gatePaths.tokenKey, forged);
+    try {
+      window.localStorage.setItem(gatePaths.tokenKey, forged);
+    } catch {
+      // ignore
+    }
   }
   return forged;
 }
@@ -162,7 +166,11 @@ export function __devUnlockPanel(): string {
  */
 export function forceSessionForge(token: string): void {
   if (typeof window !== "undefined") {
-    window.sessionStorage.setItem(gatePaths.tokenKey, token);
+    try {
+      window.localStorage.setItem(gatePaths.tokenKey, token);
+    } catch {
+      // ignore
+    }
   }
 }
 

@@ -143,32 +143,66 @@ interface ApiErrorPayload {
   message?: string;
 }
 
+/**
+ * Session tokens are persisted in localStorage (not sessionStorage) so that a
+ * browser restart does not wipe the login. The token still expires server-side
+ * (JWT exp + revocable jti) and `verifySessionLive()` re-vouches it on every
+ * boot, so persistence never bypasses the server's decision.
+ */
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
-  return window.sessionStorage.getItem(TOKEN_KEY);
+  try {
+    return window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function setToken(token: string): void {
-  window.sessionStorage.setItem(TOKEN_KEY, token);
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    // Storage blocked (private mode): the in-memory copy still works this tab.
+  }
 }
 
 export function clearToken(): void {
   if (typeof window === "undefined") return;
-  window.sessionStorage.removeItem(TOKEN_KEY);
+  try {
+    window.localStorage.removeItem(TOKEN_KEY);
+    window.sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 export function getResellerToken(): string | null {
   if (typeof window === "undefined") return null;
-  return window.sessionStorage.getItem(RESELLER_TOKEN_KEY);
+  try {
+    return window.localStorage.getItem(RESELLER_TOKEN_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function setResellerToken(token: string): void {
-  window.sessionStorage.setItem(RESELLER_TOKEN_KEY, token);
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(RESELLER_TOKEN_KEY, token);
+  } catch {
+    // Storage blocked: ignore.
+  }
 }
 
 export function clearResellerToken(): void {
   if (typeof window === "undefined") return;
-  window.sessionStorage.removeItem(RESELLER_TOKEN_KEY);
+  try {
+    window.localStorage.removeItem(RESELLER_TOKEN_KEY);
+    window.sessionStorage.removeItem(RESELLER_TOKEN_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 /** Window event fired when the server rejects the current session (401). */
@@ -194,6 +228,45 @@ export function tokenExpiresAt(): number | null {
       atob(payloadPart.replace(/-/g, "+").replace(/_/g, "/")),
     ) as { exp?: number };
     return typeof claims.exp === "number" ? claims.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Epoch milliseconds of the long "remember me" window (JWT `sexp` claim). */
+export function sessionExpiresAt(token: string | null): number | null {
+  if (!token) return null;
+  try {
+    const payloadPart = token.split(".")[1] ?? "";
+    const claims = JSON.parse(
+      atob(payloadPart.replace(/-/g, "+").replace(/_/g, "/")),
+    ) as { sexp?: number };
+    return typeof claims.sexp === "number" ? claims.sexp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Silent session renewal. Called on boot when the stored access token has
+ * expired: the server re-issues a fresh one as long as the signed-in account
+ * is still active, the token was never revoked, and the long `sexp` window
+ * (default 30 days) has not passed. No password is asked for.
+ */
+export async function refreshSession(token: string): Promise<string | null> {
+  try {
+    const response = await fetch(withShareCode(BASE_URL, "/api/auth/refresh"), {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        ...(behindGateway() ? { "X-Akash-Token": token } : {}),
+      },
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { access_token?: string };
+    return data.access_token ?? null;
   } catch {
     return null;
   }
@@ -858,6 +931,22 @@ export async function resellerLogin(
 /** Server vouching for the stored reseller token — the boot gate. */
 export async function resellerSessionCheck(): Promise<ResellerSession> {
   return resellerFetch<ResellerSession>("/api/reseller/me");
+}
+
+/** Epoch ms when the stored reseller JWT expires, or null if undecodable. */
+export function resellerTokenExpiresAt(): number | null {
+  if (typeof window === "undefined") return null;
+  const token = getResellerToken();
+  if (!token) return null;
+  try {
+    const payloadPart = token.split(".")[1] ?? "";
+    const claims = JSON.parse(
+      atob(payloadPart.replace(/-/g, "+").replace(/_/g, "/")),
+    ) as { exp?: number };
+    return typeof claims.exp === "number" ? claims.exp * 1000 : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function resellerLogout(): Promise<void> {

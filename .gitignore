@@ -14,6 +14,9 @@ out/
 # WorkBuddy published-app markers
 *.genie
 .workbuddy/
+# Deploy credentials (Netlify token, admin login, backend deploy hook)
+newserver.env
+scripts/deploy.env
 # Compiled SDK test binaries (built locally, never shipped)
 sdk-examples/**/*.exe
 sdk-examples/**/*.obj

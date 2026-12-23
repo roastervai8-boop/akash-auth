@@ -30,7 +30,7 @@ class _CsvListMixin:
         value: Any,
         value_is_complex: bool,
     ) -> Any:
-        if field_name == "admin_ip_allowlist" and isinstance(value, str):
+        if field_name in _CSV_LIST_FIELDS and isinstance(value, str):
             text = value.strip()
             if not text.startswith("["):
                 parts = [part.strip() for part in text.replace(";", ",").split(",")]
@@ -38,6 +38,9 @@ class _CsvListMixin:
         return super().prepare_field_value(  # type: ignore[misc]
             field_name, field, value, value_is_complex
         )
+
+
+_CSV_LIST_FIELDS = frozenset({"admin_ip_allowlist", "allowed_origins"})
 
 
 class _CsvListEnvSource(_CsvListMixin, EnvSettingsSource):
@@ -83,6 +86,10 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-only-jwt-secret-replace-me-1234567890"
     app_secret_master_key: str = "dev-only-master-key-replace-me-1234567890"
     access_token_expire_minutes: int = 60
+    # Long-lived "remember me" window: after a browser restart the panel trades
+    # its expired access token for a fresh one without asking for a password
+    # again. 0 disables the sliding renewal entirely.
+    refresh_window_days: int = 30
     allowed_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )

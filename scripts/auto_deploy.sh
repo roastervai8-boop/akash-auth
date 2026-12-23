@@ -1,39 +1,38 @@
 #!/usr/bin/env bash
-# One-command rebuild + live deploy. Requires netlify CLI to be authenticated
-# once on this machine; after that no browser/Gmail login is needed.
-set -euo pipefail
+# One-command rebuild + live deploy of the panel.
+#
+#   bash scripts/auto_deploy.sh            # bump the patch version, build, deploy
+#   bash scripts/auto_deploy.sh --no-bump  # deploy the current version as-is
+#
+# Credentials are loaded from newserver.env and scripts/deploy.env (see
+# scripts/lib.sh). Once scripts/deploy.env holds NETLIFY_AUTH_TOKEN, no
+# Gmail / Netlify login is ever asked for again.
+set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SITE_ID="9576694d-1482-40d1-9778-4450a4ca1fa7"
-API_URL="https://wbapp-8kvqt7yeqgcvpsxx7ihuzr.apps.workbuddy.host"
-SHARE_CODE="4OUMDHO443"
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
+
 BUILD_DIR=".next-auto"
 OUT_DIR="$ROOT/deploy-static"
+LOG="$ROOT/logs/auto_update.log"
+mkdir -p "$ROOT/logs"
+log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | tee -a "$LOG"; }
 
 cd "$ROOT"
 
-VERSION="$(python - <<'PY'
-from pathlib import Path
-import re
+API_URL="${API_URL%/}"
+[ -n "$API_URL" ] || { echo "API_URL is empty — set it in newserver.env (see newserver.env.example)." >&2; exit 1; }
+SHARE_CODE="${API_SHARE_CODE:-}"
+SITE_ID="${SITE_ID:-9576694d-1482-40d1-9778-4450a4ca1fa7}"
+SITE_URL="${SITE_URL:-https://akash-auth.netlify.app}"
 
-front = Path("frontend/src/lib/site-version.ts")
-back = Path("backend/app/version.py")
-match = re.search(r'(\d+)\.(\d+)\.(\d+)', front.read_text(encoding="utf-8"))
-major, minor, patch = (int(x) for x in match.groups())
-patch += 1
-version = f"{major}.{minor}.{patch}"
-front.write_text(
-    re.sub(r'\d+\.\d+\.\d+', version, front.read_text(encoding="utf-8"), count=1),
-    encoding="utf-8",
-)
-back.write_text(
-    re.sub(r'\d+\.\d+\.\d+', version, back.read_text(encoding="utf-8"), count=1),
-    encoding="utf-8",
-)
-print(version)
-PY
-)"
-echo "Building AKASH AUTH v$VERSION"
+if [ "${1:-}" = "--no-bump" ]; then
+  VERSION="$(akash_read_version)"
+else
+  VERSION="$(akash_bump_version)"
+fi
+echo "Building AKASH AUTH v$VERSION (API $API_URL)"
 
 cd "$ROOT/frontend"
 NEXT_DIST_DIR="$BUILD_DIR" NEXT_NO_BUILD_WORKER=1 \
@@ -52,31 +51,33 @@ cp "$BUILD_DIR/server/pages/404.html" "$OUT_DIR/404.html"
 cp -r "$BUILD_DIR/static" "$OUT_DIR/_next/static"
 cp -r public/. "$OUT_DIR/"
 
+akash_require_netlify_token || { echo "Add NETLIFY_AUTH_TOKEN to scripts/deploy.env (see scripts/deploy.env.example)." >&2; exit 1; }
+
 cd "$OUT_DIR"
 netlify deploy --dir . --no-build --site "$SITE_ID" --alias fresh \
   --json --message "AKASH AUTH v$VERSION" > deploy.json
 
 DEPLOY_ID="$(node -e 'const j=require("./deploy.json");process.stdout.write(j.deploy_id||j.id||"")')"
+[ -n "$DEPLOY_ID" ] || { echo "netlify deploy returned no deploy id" >&2; exit 1; }
 
 netlify api restoreSiteDeploy --data "{\"site_id\":\"$SITE_ID\",\"deploy_id\":\"$DEPLOY_ID\"}" >/dev/null
 netlify api lockDeploy --data "{\"deploy_id\":\"$DEPLOY_ID\"}" >/dev/null
 
-node - <<'NODE' || { echo "deploy verification failed" >&2; exit 1; }
-const VERSION = process.argv[2];
-const API_HOST = process.argv[3];
+node - "$SITE_URL" "$API_URL" "$VERSION" <<'NODE' || { echo "deploy verification failed" >&2; exit 1; }
+const [site, api, version] = process.argv.slice(2);
 (async () => {
-  const html = await (await fetch("https://akash-auth.netlify.app/")).text();
-  if (!html.includes(VERSION)) throw new Error("version not live");
+  const html = await (await fetch(site + "/")).text();
+  if (!html.includes(version)) throw new Error("version " + version + " not live");
   const scripts = [...html.matchAll(/src="(\/_next\/static\/[^"]+\.js)"/g)].map((m) => m[1]);
-  let api = "none";
+  const host = new URL(api).host;
+  let ok = false;
   for (const s of scripts) {
-    const code = await (await fetch("https://akash-auth.netlify.app" + s)).text();
-    if (code.includes(API_HOST)) api = "ok";
+    const code = await (await fetch(site + s)).text();
+    if (code.includes(host)) ok = true;
   }
-  if (api !== "ok") throw new Error("live bundle points at the wrong API");
-  console.log("verified: version " + VERSION + ", API " + API_HOST);
+  if (!ok) throw new Error("live bundle points at the wrong API (expected " + host + ")");
+  console.log("verified: version " + version + ", API " + host);
 })().catch((e) => { console.error(e.message); process.exit(1); });
 NODE
-"$VERSION" "$API_URL"
 
-echo "Live: https://akash-auth.netlify.app (v$VERSION)"
+echo "Live: $SITE_URL (v$VERSION)"

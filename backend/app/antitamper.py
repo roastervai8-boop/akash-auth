@@ -55,6 +55,7 @@ _ip_lock_until: dict[str, float] = {}  # "ip" -> monotonic lock expiry
 _account_failures: dict[str, list[float]] = {}  # "email" -> failure timestamps
 _revoked: dict[str, float] = {}  # jti -> epoch expiry
 _run_last: dict[str, float] = {}  # activity throttle key -> monotonic expiry
+_refresh_windows: dict[str, list[float]] = {}  # subject -> refresh timestamps
 
 
 def _nonce_key(scope: str, nonce: str) -> str:
@@ -238,6 +239,27 @@ def is_token_revoked(jti: str) -> bool:
         return True
 
 
+def allow_refresh(key: str, limit: int = 30, window_sec: float = 300.0) -> bool:
+    """Rate-limit silent session refreshes per key (subject id).
+
+    Prevents an expired-token loop from hammering /auth/refresh. The limit is
+    generous: a normal browser refreshes once per boot, not once per minute.
+    """
+    now = time.monotonic()
+    bucket_key = f"refresh\x00{key}"
+    with _guard:
+        counts = _refresh_windows.setdefault(bucket_key, [])
+        counts[:] = [t for t in counts if t > now - window_sec]
+        if len(counts) >= limit:
+            return False
+        counts.append(now)
+        if len(_refresh_windows) > 5000:
+            stale = [k for k, v in _refresh_windows.items() if not v or v[-1] <= now - window_sec]
+            for k in stale:
+                _refresh_windows.pop(k, None)
+        return True
+
+
 def reset_antitamper() -> None:
     """Clear all guard state. Tests call this between cases."""
     with _guard:
@@ -249,3 +271,4 @@ def reset_antitamper() -> None:
         _account_failures.clear()
         _revoked.clear()
         _run_last.clear()
+        _refresh_windows.clear()

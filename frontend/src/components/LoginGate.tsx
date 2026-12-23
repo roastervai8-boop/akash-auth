@@ -23,6 +23,8 @@ import {
   getToken,
   login,
   logoutSession,
+  refreshSession,
+  setToken,
   setupTwoFactor,
   tokenExpiresAt,
   UNAUTHORIZED_EVENT,
@@ -76,12 +78,23 @@ export function LoginGate() {
   useEffect(() => {
     let alive = true;
     const boot = async () => {
-      // A past-expiry JWT is dead weight: never open a session with it.
+      // An expired access token is not a dead session: the server can re-issue
+      // one silently while the long `sexp` window is still open, so a browser
+      // restart or a 60-minute nap never asks for the password again.
+      let token = getToken();
       const expiresAt = tokenExpiresAt();
-      if (expiresAt !== null && expiresAt <= Date.now()) {
-        clearToken();
+      const expired = expiresAt !== null && expiresAt <= Date.now();
+      if (token && expired) {
+        const renewed = await refreshSession(token);
+        if (!alive) return;
+        if (renewed) {
+          setToken(renewed);
+          token = renewed;
+        } else {
+          clearToken();
+          token = null;
+        }
       }
-      const token = getToken();
       if (token) {
         // Server-side vouching: the browser never decides this alone.
         const live = await verifySessionLive(BASE_URL, token);
@@ -231,8 +244,8 @@ export function LoginGate() {
               Sign in and take <span className="text-gradient">control.</span>
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-ink-3">
-              Admin or reseller — both open the same console. Nothing is stored in the browser
-              until the server vouches for the session.
+              Admin or reseller — both open the same console. Your session is remembered on this
+              device for 30 days; nothing unlocks until the server vouches for it.
             </p>
             <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-[11px] text-ink-4">
               <span className="inline-flex items-center gap-1.5">

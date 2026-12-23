@@ -17,11 +17,14 @@ import {
   clearResellerToken,
   getLoginChallenge,
   getResellerToken,
+  refreshSession as renewSessionToken,
   resellerCreateKeys,
   resellerListKeys,
   resellerLoginWithKey,
   resellerLogout,
   resellerSessionCheck,
+  resellerTokenExpiresAt,
+  setResellerToken,
   type ApiError,
   type KeyRecord,
   type ResellerSession,
@@ -36,7 +39,8 @@ import { ToastProvider, useToast } from "@/components/Toast";
  * Zero-trust, same as the admin panel: a stored token is never trusted.
  * Boot asks the server (`GET /api/reseller/me`) to vouch for it; only a
  * live reseller session unlocks the minting UI. The token lives in its own
- * sessionStorage bucket, so an admin session and a reseller session can
+ * localStorage bucket (persisted across restarts, renewed silently inside the
+ * 30-day session window), so an admin session and a reseller session can
  * never overwrite each other.
  */
 function ResellerConsole() {
@@ -78,7 +82,24 @@ function ResellerConsole() {
   useEffect(() => {
     let alive = true;
     const boot = async () => {
-      if (getResellerToken()) {
+      let token = getResellerToken();
+      if (token) {
+        // Silent renewal of an expired access token inside the long session
+        // window, so a browser restart does not ask for the login key again.
+        const expiresAt = resellerTokenExpiresAt();
+        if (expiresAt !== null && expiresAt <= Date.now()) {
+          const renewed = await renewSessionToken(token);
+          if (!alive) return;
+          if (renewed) {
+            setResellerToken(renewed);
+            token = renewed;
+          } else {
+            clearResellerToken();
+            token = null;
+          }
+        }
+      }
+      if (token) {
         try {
           const me = await resellerSessionCheck();
           if (!alive) return;

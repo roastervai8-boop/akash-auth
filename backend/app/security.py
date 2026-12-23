@@ -64,6 +64,10 @@ def create_access_token(subject: str) -> str:
         "jti": secrets.token_urlsafe(18),
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
+        # Session-expiry window: the /auth/refresh endpoint accepts a token
+        # whose access exp has passed as long as this claim is still in the
+        # future, so a browser restart does not force a new password login.
+        "sexp": int((now + timedelta(days=max(settings.refresh_window_days, 0))).timestamp()),
         "iss": "akash-auth",
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
@@ -84,19 +88,26 @@ def create_reseller_token(subject: str) -> str:
         "jti": secrets.token_urlsafe(18),
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
+        "sexp": int((now + timedelta(days=max(settings.refresh_window_days, 0))).timestamp()),
         "iss": "akash-auth",
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
-def decode_access_token_full(token: str) -> dict | None:
-    """Validate an access token and return every claim, or None if invalid."""
+def decode_access_token_full(token: str, *, allow_expired: bool = False) -> dict | None:
+    """Validate an access token and return every claim, or None if invalid.
+
+    ``allow_expired=True`` skips only the ``exp`` check: it is used by the
+    refresh endpoint, which still verifies the signature, the issuer, the
+    ``sexp`` session window and the jti revocation list itself.
+    """
     try:
         payload: dict = jwt.decode(
             token,
             settings.jwt_secret,
             algorithms=["HS256"],
             issuer="akash-auth",
+            options={"verify_exp": not allow_expired},
         )
     except JWTError:
         return None

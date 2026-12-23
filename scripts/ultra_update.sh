@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # AKASH AUTH — one-command ultra auto-update.
 #
-#   bash scripts/ultra_update.sh          # bump versions, build+deploy panel, verify API
+#   bash scripts/ultra_update.sh            # bump versions, build+deploy panel, verify API
 #   bash scripts/ultra_update.sh --no-bump  # deploy the current version as-is
 #
 # What it does, in order:
@@ -14,16 +14,24 @@
 #        scripts/verify_keys.js  -> delete / ban / inactive key lifecycle
 #   5. writes logs/auto_update.state.json
 #
-# Credentials come from newserver.env (or the process env). Nothing secret is
-# printed. Requires: node, python, netlify CLI logged in (NETLIFY_AUTH_TOKEN).
+# Credentials come from newserver.env and scripts/deploy.env (see scripts/lib.sh),
+# or the process env. Nothing secret is printed.
+#
+# Backend redeploy: set BACKEND_DEPLOY_CMD in newserver.env (or the env) to any
+# command that redeploys the API, e.g.
+#   BACKEND_DEPLOY_CMD="railway up --service akash-auth-api --detach"
+#   BACKEND_DEPLOY_CMD="bash scripts/deploy_backend_render.sh"
+# It runs BEFORE the panel is deployed, so the panel never points at a stale API.
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
+
 LOG="$ROOT/logs/auto_update.log"
 STATE="$ROOT/logs/auto_update.state.json"
 BUILD_DIR=".next-auto"
 OUT_DIR="$ROOT/deploy-static"
-ENV_FILE="$ROOT/newserver.env"
 
 mkdir -p "$ROOT/logs"
 log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | tee -a "$LOG"; }
@@ -31,60 +39,32 @@ die() { log "FAIL: $*"; exit 1; }
 
 cd "$ROOT"
 
-# --- load newserver.env without overriding values already in the env --------
-if [ -f "$ENV_FILE" ]; then
-  while IFS= read -r line || [ -n "$line" ]; do
-    line="${line%$'\r'}"
-    case "$line" in
-      ''|\#*) continue ;;
-    esac
-    key="${line%%=*}"
-    value="${line#*=}"
-    # strip surrounding quotes
-    value="${value#\"}" ; value="${value%\"}"
-    value="${value#\'}" ; value="${value%\'}"
-    key="$(printf '%s' "$key" | tr -d ' ')"
-    [ -z "${!key+x}" ] && export "$key=$value" || true
-  done < "$ENV_FILE"
-fi
-
-API_URL="${API_URL:-}"
-[ -n "$API_URL" ] || die "API_URL is empty — set it in newserver.env"
 API_URL="${API_URL%/}"
+[ -n "$API_URL" ] || die "API_URL is empty — set it in newserver.env"
+SHARE_CODE="${API_SHARE_CODE:-}"
 SITE_ID="${SITE_ID:-9576694d-1482-40d1-9778-4450a4ca1fa7}"
 SITE_URL="${SITE_URL:-https://akash-auth.netlify.app}"
-SHARE_CODE="${API_SHARE_CODE:-}"
 
 NO_BUMP=0
 [ "${1:-}" = "--no-bump" ] && NO_BUMP=1
 
-read_version() {
-  python - <<'PY'
-import re
-from pathlib import Path
-print(re.search(r'(\d+\.\d+\.\d+)', Path('backend/app/version.py').read_text()).group(1))
-PY
-}
-
-PREV_VERSION="$(read_version)"
+PREV_VERSION="$(akash_read_version)"
 if [ "$NO_BUMP" = "1" ]; then
   VERSION="$PREV_VERSION"
 else
-  VERSION="$(python - <<'PY'
-import re
-from pathlib import Path
-front = Path('frontend/src/lib/site-version.ts')
-back = Path('backend/app/version.py')
-m = re.search(r'(\d+)\.(\d+)\.(\d+)', front.read_text())
-major, minor, patch = (int(x) for x in m.groups())
-v = f"{major}.{minor}.{patch + 1}"
-front.write_text(re.sub(r'\d+\.\d+\.\d+', v, front.read_text(), count=1))
-back.write_text(re.sub(r'\d+\.\d+\.\d+', v, back.read_text(), count=1))
-print(v)
-PY
-)"
+  VERSION="$(akash_bump_version)"
 fi
 log "=== ultra update: v$PREV_VERSION -> v$VERSION (API $API_URL) ==="
+
+# --- 0. optional backend redeploy (must succeed before the panel moves) -----
+if [ -n "${BACKEND_DEPLOY_CMD:-}" ]; then
+  log "redeploying backend: $BACKEND_DEPLOY_CMD"
+  (cd "$ROOT" && eval "$BACKEND_DEPLOY_CMD") >>"$LOG" 2>&1 \
+    || die "backend redeploy failed (see $LOG)"
+  log "backend redeploy command finished"
+else
+  log "no BACKEND_DEPLOY_CMD set — skipping backend redeploy (panel will point at $API_URL as-is)"
+fi
 
 # --- 1. build the panel pinned to the new backend ---------------------------
 log "building panel (NEXT_PUBLIC_API_URL=$API_URL, share_code=${SHARE_CODE:-none})"
@@ -103,6 +83,7 @@ cp -r "$BUILD_DIR/static" "$OUT_DIR/_next/static"
 cp -r public/. "$OUT_DIR/"
 
 # --- 2. deploy the panel ----------------------------------------------------
+akash_require_netlify_token || die "no Netlify token (see scripts/deploy.env.example)"
 log "deploying panel to Netlify site $SITE_ID"
 cd "$OUT_DIR"
 netlify deploy --dir . --no-build --site "$SITE_ID" --alias fresh \

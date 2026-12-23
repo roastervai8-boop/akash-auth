@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.antitamper import (
     account_delay,
+    allow_refresh,
     clear_login_failures,
     consume_nonce,
     lockout_remaining,
@@ -42,8 +43,8 @@ from app.antitamper import (
 from app.audit import client_ip, log_audit, user_agent
 from app.config import settings
 from app.db import get_db
-from app.deps import get_access_claims, persist_revocation, require_admin
-from app.models import Admin
+from app.deps import get_access_claims, is_jti_revoked, persist_revocation, require_admin
+from app.models import Admin, Reseller
 from app.schemas import (
     AdminLogin,
     AdminOut,
@@ -56,10 +57,12 @@ from app.schemas import (
 )
 from app.security import (
     create_access_token,
+    create_reseller_token,
     decrypt_secret,
     encrypt_secret,
     generate_totp_secret,
     hash_password,
+    decode_access_token_full,
     new_login_challenge,
     totp_provisioning_uri,
     verify_login_challenge,
@@ -277,6 +280,103 @@ async def login(
         },
         request=request,
         admin_id=admin.id,
+    )
+    await db.commit()
+    return TokenResponse(access_token=token)
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    """Silent re-issue: trade an expired access token for a fresh one.
+
+    Only the ``exp`` check is relaxed — the signature, issuer, revocation
+    list (jti) and the ``sexp`` session window all still apply, and the
+    account must still be active with no credential rotation since issue.
+    This is what lets a browser restart reopen the panel without a password.
+    """
+    raw = request.headers.get("x-akash-token", "")
+    if not raw:
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.startswith("Bearer "):
+            raw = auth_header[7:].strip()
+    claims = decode_access_token_full(raw, allow_expired=True) if raw else None
+    if claims is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    session_exp = claims.get("sexp")
+    if not isinstance(session_exp, (int, float)) or session_exp <= time.time():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired - sign in again",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    jti = claims.get("jti")
+    if isinstance(jti, str) and await is_jti_revoked(db, jti):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token revoked",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    subject = claims.get("sub")
+    if not isinstance(subject, str):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    try:
+        subject_id = UUID(subject)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    if not allow_refresh(subject):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many session refreshes. Try again later.",
+            headers={"Retry-After": "300"},
+        )
+
+    if claims.get("role") == "reseller":
+        reseller = await db.get(Reseller, subject_id)
+        if reseller is None or not reseller.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Reseller inactive"
+            )
+        token = create_reseller_token(str(reseller.id))
+        role = "reseller"
+    else:
+        admin = await db.get(Admin, subject_id)
+        if admin is None or not admin.is_active:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin inactive")
+        issued_at = claims.get("iat")
+        changed_at = admin.password_changed_at
+        if (
+            isinstance(issued_at, (int, float))
+            and changed_at is not None
+            and datetime.fromtimestamp(float(issued_at), tz=timezone.utc)
+            < (changed_at if changed_at.tzinfo else changed_at.replace(tzinfo=timezone.utc))
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session invalidated by credential change",
+            )
+        token = create_access_token(str(admin.id))
+        role = "admin"
+
+    await log_audit(
+        db,
+        action="session.refresh",
+        target_type=role,
+        target_id=subject,
+        details={"ip": client_ip(request), "user_agent": user_agent(request)},
+        request=request,
+        admin_id=subject_id if role == "admin" else None,
     )
     await db.commit()
     return TokenResponse(access_token=token)
