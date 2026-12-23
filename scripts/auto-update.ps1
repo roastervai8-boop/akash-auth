@@ -81,18 +81,34 @@ if (-not $SkipDeploy) {
   $env:NETLIFY_AUTH_TOKEN = $netlifyToken
 
   $aliasArg = if ($Alias) { $Alias } else { "" }
-  $deployOut = & netlify deploy --dir $deployDir --no-build --site $siteId --json 2>&1
+  $deployJsonPath = Join-Path $env:TEMP "akash_netlify_deploy_$PID.json"
+  & netlify deploy --dir $deployDir --no-build --site $siteId --json 2>&1 | Set-Content -Path $deployJsonPath -Encoding UTF8
+  $rawOut = Get-Content $deployJsonPath -Raw
+  Remove-Item $deployJsonPath -Force -ErrorAction SilentlyContinue
   if ($LASTEXITCODE -ne 0) {
-    Write-Host $deployOut
+    Write-Host $rawOut
     throw "netlify deploy failed"
   }
-  $jsonLine = ($deployOut | Where-Object { $_ -match '^\s*\{' } | Select-Object -Last 1)
   $deployInfo = $null
-  try { $deployInfo = $jsonLine | ConvertFrom-Json } catch { }
+  try {
+    $m = [regex]::Match($rawOut, '(?s)\{.*\}')
+    if ($m.Success) { $deployInfo = $m.Value | ConvertFrom-Json }
+  } catch { }
   if ($deployInfo -and $deployInfo.deploy_id) {
     Ok "draft deploy $($deployInfo.deploy_id) -> $($deployInfo.deploy_url)"
-    & netlify api restoreSiteDeploy --data "{`"site_id`":`"$siteId`",`"deploy_id`":`"$($deployInfo.deploy_id)`"}" | Out-Null
-    Ok "production unlocked"
+    # Promote via the REST API directly: `netlify api` mangles the JSON body
+    # under PowerShell, which silently left the site on the old deploy.
+    $promoteHeaders = @{
+      Authorization  = "Bearer $netlifyToken"
+      "Content-Type" = "application/json"
+    }
+    $promoteBody = "{`"deploy_id`":`"$($deployInfo.deploy_id)`"}"
+    try {
+      Invoke-RestMethod -Uri "https://api.netlify.com/api/v1/sites/$siteId/deploys/$($deployInfo.deploy_id)/restore" -Method Post -Headers $promoteHeaders -Body $promoteBody -TimeoutSec 90 | Out-Null
+      Ok "production unlocked"
+    } catch {
+      Warn "promote failed: $($_.Exception.Message)"
+    }
     $report.steps.deploy = $deployInfo.deploy_url
   } else {
     Warn "deploy ran but no deploy_id parsed"
