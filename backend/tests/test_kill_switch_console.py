@@ -58,6 +58,16 @@ def _snippet(filename: str, target: str) -> str:
     raise AssertionError(f"{filename} not generated for {target}")
 
 
+class _StubOS:
+    """The real gate hard-exits with os._exit(1) - sys.exit() would only kill the
+    scanner thread. Under pytest a real os._exit would kill the worker, so the
+    executed namespace gets this swap that raises instead."""
+
+    @staticmethod
+    def _exit(code: int) -> None:
+        raise SystemExit(code)
+
+
 def _load_python_gate() -> dict:
     """Exec the generated gate module up to the network call."""
     source = _snippet("akash_main_gate.py", "python")
@@ -68,6 +78,7 @@ def _load_python_gate() -> dict:
     )
     namespace: dict = {}
     exec(compile(body, "akash_main_gate.py", "exec"), namespace)  # noqa: S102 - generated code we own
+    namespace["os"] = _StubOS
     return namespace
 
 
@@ -110,6 +121,16 @@ def test_python_gate_console_surface_is_two_lines(capsys) -> None:
     assert {line for line in printed if line} == CONSOLE_LINES
 
 
+def test_python_gate_kills_the_process_not_just_the_thread() -> None:
+    """os._exit, never sys.exit: the scanner callback runs in a worker thread."""
+    source = _snippet("akash_main_gate.py", "python")
+    kill = source[source.index("def _kill_switch"): source.index("def unlock_main_page")]
+    code = kill.split('"""')[-1]  # drop the docstring, which explains the difference
+    assert "os._exit(1)" in code
+    assert "sys.exit" not in code
+    assert "import os" in source[: source.index("def window_text")]
+
+
 # ---------------------------------------------------------------------------
 # Generated C++ gate - static text
 # ---------------------------------------------------------------------------
@@ -144,6 +165,30 @@ def test_cpp_entry_point_prints_through_the_gate() -> None:
     source = _snippet("main_entry.cpp", "cpp")
     assert "akash_gate::print_cmd(gate.reason);" in source
     assert "MessageBoxA(nullptr, akash_gate::describe(gate.reason)" in source
+
+
+def test_cpp_gate_survives_the_sdk_exception() -> None:
+    """verifyApplication()/authenticate() throw on a rejection; without the catch
+    the reason never reaches print_cmd and "application deleted" is unprintable."""
+    source = _snippet("akash_main_gate.h", "cpp")
+    unlock = source[source.index("inline GateResult unlock("): source.index("}  // namespace akash_gate")]
+    assert "} catch (const akash::AuthError& error) {" in unlock
+    assert "out.reason = error.reason;" in unlock
+
+
+def test_generated_csharp_gate_survives_the_sdk_exception() -> None:
+    gate = _snippet("AkashMainGate.cs", "csharp")
+    assert "catch (AuthException ex)" in gate
+    assert "return new GateResult(false, ex.Reason" in gate
+    # both calls are guarded - verify + authenticate
+    assert gate.count("catch (AuthException ex)") >= 2
+
+
+def test_python_gate_survives_the_sdk_exception() -> None:
+    source = _snippet("akash_main_gate.py", "python")
+    unlock = source[source.index("def unlock_main_page") :]
+    assert "except AkashAuthError as exc:" in unlock
+    assert unlock.count("print_cmd(exc.reason)") == 2
 
 
 # ---------------------------------------------------------------------------

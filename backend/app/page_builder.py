@@ -276,17 +276,24 @@ inline GateResult unlock(const std::string& license_key,
     );
 
     // 1. Verify the server itself (fake local servers are rejected here).
-    const std::string app_probe = auth.verifyApplication();
-    if (app_probe.find("\\"valid\\":true") == std::string::npos) {{
-        out.reason = reason_of(app_probe, "APP_REJECTED");
-        return out;
-    }}
+    try {{
+        const std::string app_probe = auth.verifyApplication();
+        if (app_probe.find("\\"valid\\":true") == std::string::npos) {{
+            out.reason = reason_of(app_probe, "APP_REJECTED");
+            return out;
+        }}
 
-    // 2. Real user login. The SDK verifies the Ed25519 signature for you.
-    const akash::AuthResult session = auth.authenticate(
-        license_key, username, hardware_id, "windows");
-    if (session.sessionToken.empty()) {{
-        out.reason = "AUTH_FAILED";
+        // 2. Real user login. The SDK verifies the Ed25519 signature for you.
+        const akash::AuthResult session = auth.authenticate(
+            license_key, username, hardware_id, "windows");
+        if (session.sessionToken.empty()) {{
+            out.reason = "AUTH_FAILED";
+            return out;
+        }}
+    }} catch (const akash::AuthError& error) {{
+        // Rejection arrives as an exception: keep the reason so the caller can
+        // print "application deleted" / "new version updated" in the CMD.
+        out.reason = error.reason;
         return out;
     }}
 
@@ -401,15 +408,28 @@ public static class AkashMainGate
             signingPublicKeyHex: "{pub_key}"
         );
 
-        // 1. Verify the server (fake local servers are rejected here).
-        var app = await client.VerifyApplicationAsync();
-        if (!app.Valid)
+        // 1. Verify the server (fake local servers are rejected here). The SDK
+        //    throws on a rejection, so the reason comes back as a gate result
+        //    and the caller decides what the CMD and the window each show.
+        try
         {{
-            return new GateResult(false, app.Reason, "", "");
+            await client.VerifyApplicationAsync();
+        }}
+        catch (AuthException ex)
+        {{
+            return new GateResult(false, ex.Reason, "", "");
         }}
 
         // 2. Real user login; the SDK checks the Ed25519 signature.
-        var session = await client.AuthenticateAsync(licenseKey, username, hardwareId);
+        LoginResponse session;
+        try
+        {{
+            session = await client.AuthenticateAsync(licenseKey, username, hardwareId);
+        }}
+        catch (AuthException ex)
+        {{
+            return new GateResult(false, ex.Reason, "", "");
+        }}
         if (!session.Success)
         {{
             return new GateResult(false, session.Reason, "", "");
@@ -491,6 +511,7 @@ public partial class MainForm : Form
 def _snippets_python(api_url: str, app_id: str, version: str, pub_key: str) -> list[dict[str, str]]:
     gate = f'''# {PROTECTED_MARKER} - AKASH AUTH main-page gate (Python 3.11+)
 # Requires akash_auth_client.py from sdk-examples/python/.
+import os
 import sys
 
 from akash_auth_client import AkashAuthClient, AkashAuthError
@@ -541,12 +562,20 @@ def cmd_line(reason: str) -> str | None:
     return _CMD_BANNERS.get(reason)
 
 
-def _kill_switch(reason: str) -> None:
-    """Close the EXE: CMD gets only the two operator lines, the rest is UI-only."""
+def print_cmd(reason: str) -> None:
+    """Echo the operator line if this reason has one. Silent otherwise."""
     banner = cmd_line(reason)
     if banner is not None:
         print(banner, flush=True)
-    sys.exit(1)
+
+
+def _kill_switch(reason: str) -> None:
+    """Close the EXE. The scanner runs in a worker thread, where sys.exit() only
+    stops that thread - the process itself must die, so this is a hard exit."""
+    print_cmd(reason)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(1)
 
 
 def unlock_main_page(license_key: str, username: str, device_id: str) -> dict:
@@ -558,19 +587,25 @@ def unlock_main_page(license_key: str, username: str, device_id: str) -> dict:
         signing_public_key="{pub_key}",
     )
 
-    # 1. Verify the server (fake local servers are rejected here).
-    probe = client.verify_application()
-    if not probe.get("valid"):
-        reason = str(probe.get("reason", "APP_REJECTED"))
-        banner = cmd_line(reason)
-        if banner is not None:
-            print(banner, flush=True)   # "application deleted" reaches the CMD
-        raise AkashAuthError(reason, 403)
+    # 1. Verify the server (fake local servers are rejected here). A deleted
+    #    application prints "application deleted" before the window exists.
+    try:
+        probe = client.verify_application()
+        if not probe.get("valid"):
+            raise AkashAuthError(str(probe.get("reason", "APP_REJECTED")), 403)
+    except AkashAuthError as exc:
+        print_cmd(exc.reason)
+        raise
 
     # 2. Real user login; the SDK verifies the Ed25519 signature.
-    auth = client.authenticate(license_key, username, device_id, platform="python")
-    if not auth.session_token:
-        raise AkashAuthError("AUTH_FAILED", 403)
+    try:
+        auth = client.authenticate(license_key, username, device_id, platform="python")
+        if not auth.session_token:
+            raise AkashAuthError("AUTH_FAILED", 403)
+    except AkashAuthError as exc:
+        # A version bump refuses the old build before any window is shown.
+        print_cmd(exc.reason)
+        raise
 
     # 3. Continuous main-page scan: ban / version change ends the process.
     client.start_main_page_scanner(
