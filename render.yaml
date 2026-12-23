@@ -11,6 +11,8 @@ services:
     name: akash-auth-api
     runtime: docker
     plan: free
+    branch: main
+    autoDeploy: true          # every push to main rebuilds this service
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     healthCheckPath: /api/health
@@ -31,9 +33,7 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      # Filled in after the first deploy gives us the public URL.
       - key: PUBLIC_API_URL
-        sync: false
-      # Netlify panel origin + its preview subdomains.
+        value: https://akash-auth-api.onrender.com
       - key: ALLOWED_ORIGINS
         value: https://akash-auth.netlify.app,https://*.netlify.app

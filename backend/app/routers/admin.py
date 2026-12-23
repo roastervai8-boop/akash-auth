@@ -1408,6 +1408,45 @@ async def delete_key(
     return MessageResponse(message="Key deleted")
 
 
+@router.post("/maintenance/reset-data", response_model=MessageResponse)
+async def reset_all_data(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+    confirm: str = Query("", description="Must be exactly: RESET"),
+) -> MessageResponse:
+    """Wipe every app, key, device, session, reseller and activity row.
+
+    Keeps exactly one thing: the admin account that is calling this endpoint,
+    so the panel can still be opened afterwards. Any other admin row is
+    deleted. Requires ``?confirm=RESET`` so it cannot be fired by accident.
+    """
+    if confirm != "RESET":
+        raise HTTPException(
+            status_code=400,
+            detail="Add ?confirm=RESET to wipe all data",
+        )
+
+    # Order matters: children before parents so a database without
+    # ON DELETE CASCADE still ends up empty.
+    await db.execute(delete(Session))
+    await db.execute(delete(Device))
+    await db.execute(delete(LicenseKey))
+    await db.execute(delete(AppVariable))
+    await db.execute(delete(ResellerApplication))
+    await db.execute(delete(Reseller))
+    await db.execute(delete(Application))
+    await db.execute(delete(AuditLog))
+    await db.execute(delete(Admin).where(Admin.id != admin.id))
+
+    from app.antitamper import reset_antitamper
+
+    reset_antitamper()
+
+    await db.commit()
+    return MessageResponse(message="All applications, keys, devices, sessions, resellers and logs deleted")
+
+
 @router.get("/audit-logs", response_model=list[AuditLogOut])
 async def list_audit_logs(
     db: AsyncSession = Depends(get_db),

@@ -41,7 +41,7 @@ $ghRepo       = $cfg["GITHUB_REPO"]
 $ghBranch     = if ($cfg["GITHUB_BRANCH"]) { $cfg["GITHUB_BRANCH"] } else { "main" }
 
 # --- api url from newserver.env -------------------------------------------
-$apiUrl = "https://wbapp-8kvqt7yeqgcvpsxx7ihuzr.apps.workbuddy.host"
+$apiUrl = "https://akash-auth-api.onrender.com"
 $nsPath = Join-Path $Root "newserver.env"
 if (Test-Path $nsPath) {
   foreach ($line in Get-Content $nsPath) {
@@ -127,15 +127,30 @@ git push '$remote' $ghBranch 2>&1 | tail -5
   Step "3/5 git push (skipped)"
 }
 
-# == 4. API health =========================================================
-Step "4/5 backend health"
-try {
-  $h = Invoke-RestMethod -Uri "$apiUrl/api/health" -TimeoutSec 45 -ErrorAction Stop
-  Ok "api alive: $($h | ConvertTo-Json -Compress)"
-  $report.steps.api = "ok"
-} catch {
-  Warn "api health failed: $($_.Exception.Message)"
-  $report.steps.api = "fail: $($_.Exception.Message)"
+# == 4. API health (Render rebuilds from the push above) ===================
+Step "4/5 backend health (waiting for render deploy)"
+$apiOk = $false
+$apiVersion = ""
+for ($i = 0; $i -lt 40; $i++) {
+  try {
+    $h = Invoke-RestMethod -Uri "$apiUrl/api/health" -TimeoutSec 45 -ErrorAction Stop
+    $apiVersion = "$($h.version)"
+    if ($apiVersion -eq $version) {
+      Ok "api alive at v$apiVersion"
+      $apiOk = $true
+      break
+    }
+    Warn "api at v$apiVersion, waiting for v$version ($($i+1)/40)"
+  } catch {
+    Warn "api not up yet ($($i+1)/40): $($_.Exception.Message.Split([char]10)[0])"
+  }
+  Start-Sleep -Seconds 15
+}
+if ($apiOk) {
+  $report.steps.api = "ok v$apiVersion"
+} else {
+  Warn "api still at v$apiVersion after ~10 min (Render free tier can be slow)"
+  $report.steps.api = "stale: v$apiVersion"
 }
 
 # == 5. site verify ========================================================

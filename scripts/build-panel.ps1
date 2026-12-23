@@ -30,7 +30,7 @@ if (Test-Path $envFile) {
     if (-not $cfg.ContainsKey($k)) { $cfg[$k] = $v }
   }
 }
-$apiUrl = if ($cfg["API_URL"]) { $cfg["API_URL"].TrimEnd("/") } else { "https://wbapp-8kvqt7yeqgcvpsxx7ihuzr.apps.workbuddy.host" }
+$apiUrl = if ($cfg["API_URL"]) { $cfg["API_URL"].TrimEnd("/") } else { "https://akash-auth-api.onrender.com" }
 $share  = if ($cfg["API_SHARE_CODE"]) { $cfg["API_SHARE_CODE"] } else { "" }
 if (-not $OutDir) { $OutDir = Join-Path $Root "deploy-static" }
 
