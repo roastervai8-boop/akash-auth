@@ -6,9 +6,11 @@ Order of operations (all idempotent, safe to run on every boot):
    top up columns and stamp the head so existing data is kept.
 2. ``create_all()`` — CREATE TABLE IF NOT EXISTS for every model, so a brand
    new empty SQLite/Postgres database gets all tables.
-3. If the database has tables but no ``alembic_version`` row (i.e. it was
-   created by ``create_all``), stamp it at head.
-4. ``alembic upgrade head`` — apply any pending migrations for older schemas.
+3. ``ensure_key_status_labels()`` — append missing ``key_status`` enum values on
+   PostgreSQL, because the kill-switch needs them even when no migration ran.
+4. If the database has tables but no ``alembic_version`` row (i.e. it was
+   created by ``create_all``), stamp it at head; otherwise ``alembic upgrade
+   head``. A failed upgrade is logged loudly instead of being swallowed.
 """
 
 from __future__ import annotations
@@ -53,6 +55,44 @@ def _needs_stamp(url: str) -> bool:
     return row is None
 
 
+def _postgres_tables_without_version() -> bool:
+    """Same question as ``_needs_stamp``, asked of PostgreSQL.
+
+    ``create_all()`` runs before this step, so a Render database is normally
+    built from the models and never gets an ``alembic_version`` row. Without a
+    marker ``alembic upgrade head`` dies on the first CREATE TABLE and no later
+    revision ever runs - silently, because start.sh must not crash-loop.
+    """
+    from sqlalchemy import text
+
+    from app.db import get_session_factory
+
+    async def probe() -> bool:
+        async with get_session_factory()() as session:
+            conn = await session.connection()
+            tables = (
+                await conn.execute(
+                    text(
+                        "select count(*) from information_schema.tables "
+                        "where table_schema = current_schema() "
+                        "and table_name <> 'alembic_version'"
+                    )
+                )
+            ).scalar() or 0
+            marker = (
+                await conn.execute(
+                    text("select to_regclass(current_schema() || '.alembic_version')")
+                )
+            ).scalar()
+        return bool(tables) and marker is None
+
+    try:
+        return asyncio.run(probe())
+    except Exception as exc:  # noqa: BLE001 - never block boot on this probe
+        print(f"schema: postgres stamp probe skipped ({exc})", file=sys.stderr)
+        return False
+
+
 def _alembic(*args: str) -> int:
     return subprocess.run([sys.executable, "-m", "alembic", *args], cwd=ROOT).returncode
 
@@ -83,7 +123,7 @@ def main() -> int:
     )
 
     from app.config import settings
-    from app.db import create_all
+    from app.db import create_all, ensure_key_status_labels
 
     async def _create() -> None:
         await create_all()
@@ -94,11 +134,29 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001 - never block boot on this step
         print(f"schema: create_all skipped ({exc})", file=sys.stderr)
 
-    if _needs_stamp(settings.database_url):
-        print("schema: fresh create_all detected -> stamping alembic head")
+    # The kill-switch needs every key_status label, migration history or not.
+    try:
+        print(f"schema: key_status {asyncio.run(ensure_key_status_labels())}")
+    except Exception as exc:  # noqa: BLE001 - never block boot on this step
+        print(f"schema: key_status top-up failed ({exc})", file=sys.stderr)
+
+    url = settings.database_url
+    unstamped = _needs_stamp(url) or (
+        not url.startswith("sqlite") and _postgres_tables_without_version()
+    )
+    if unstamped:
+        print("schema: tables without a version row -> stamping alembic head")
         _alembic("stamp", "head")
     else:
-        _alembic("upgrade", "head")
+        code = _alembic("upgrade", "head")
+        if code != 0:
+            # Boot continues on purpose (a crash-loop would take the panel and
+            # every running EXE down with it), but the drift stays in the log and
+            # in GET /api/status -> migrations.applied.
+            print(
+                f"schema: ALEMBIC UPGRADE FAILED (rc={code}) - serving the old schema",
+                file=sys.stderr,
+            )
     return 0
 
 

@@ -162,9 +162,56 @@ def sync_engine_url(url: str) -> str:
     return url.replace("postgresql+asyncpg://", "postgresql+psycopg2://")
 
 
+# Labels the licence-key enum must carry for the kill-switch to work. "paused"
+# arrived with revision 0008; a database built by create_all before that has no
+# value, and then pausing a key is an HTTP 500 instead of a refusal.
+KEY_STATUS_LABELS = ("active", "paused", "inactive", "banned")
+KEY_STATUS_TYPE = "key_status"
+
+
+async def ensure_key_status_labels() -> str:
+    """Append any missing ``key_status`` label on PostgreSQL. Idempotent.
+
+    Runs in AUTOCOMMIT: ``ALTER TYPE ... ADD VALUE`` refuses to run inside a
+    transaction block, and this is exactly the top-up boot needs when Alembic
+    never got a version row (a create_all-built database aborts at 0001).
+    SQLite stores the status as VARCHAR + CHECK from the model, so it is skipped.
+    """
+    from sqlalchemy import text
+
+    # AUTOCOMMIT at the engine level: AsyncConnection.execution_options() is a
+    # coroutine, and the statement must not sit inside a transaction block.
+    engine = get_engine().execution_options(isolation_level="AUTOCOMMIT")
+    async with engine.connect() as conn:
+        if conn.dialect.name != "postgresql":
+            return "skipped (not postgres)"
+        rows = await conn.execute(
+            text(
+                "select e.enumlabel from pg_type t "
+                "join pg_enum e on e.enumtypid = t.oid "
+                "where t.typname = :name"
+            ),
+            {"name": KEY_STATUS_TYPE},
+        )
+        labels = [row[0] for row in rows]
+        if not labels:
+            return "skipped (no native key_status enum)"
+        added: list[str] = []
+        for label in KEY_STATUS_LABELS:
+            if label in labels:
+                continue
+            # TYPE name is a module constant, never user input.
+            await conn.execute(
+                text(f"ALTER TYPE {KEY_STATUS_TYPE} ADD VALUE IF NOT EXISTS '{label}'")
+            )
+            added.append(label)
+        return f"added={','.join(added) if added else 'none'} (had {len(labels)} labels)"
+
+
 __all__ = [
     "Base",
     "create_all",
+    "ensure_key_status_labels",
     "get_db",
     "get_engine",
     "get_session_factory",

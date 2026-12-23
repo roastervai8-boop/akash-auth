@@ -17,6 +17,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 
 from app.config import Settings
+from app.db import KEY_STATUS_LABELS, KEY_STATUS_TYPE, ensure_key_status_labels
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 VERSIONS_DIR = BACKEND_DIR / "alembic" / "versions"
@@ -79,6 +80,21 @@ def test_paused_status_migration_is_safe_on_postgres() -> None:
     assert all("BEFORE" not in line and "AFTER" not in line for line in statements), "PG 12+ only"
     assert "IF NOT EXISTS" in upgrade
     assert '"paused" in labels' in upgrade, "a retried boot must stay idempotent"
+
+
+def test_init_db_no_longer_swallows_a_failed_upgrade() -> None:
+    """start.sh must not crash-loop, but a skipped migration has to be visible."""
+    source = (BACKEND_DIR / "init_db.py").read_text(encoding="utf-8")
+    assert "_postgres_tables_without_version()" in source, "create_all Postgres DBs never migrate"
+    assert "ALEMBIC UPGRADE FAILED" in source
+    assert "ensure_key_status_labels" in source
+
+
+async def test_key_status_topup_runs_on_every_boot(client) -> None:
+    """The label guarantee is a no-op on SQLite, and never an error."""
+    assert KEY_STATUS_LABELS == ("active", "paused", "inactive", "banned")
+    assert KEY_STATUS_TYPE == "key_status"
+    assert await ensure_key_status_labels() == "skipped (not postgres)"
 
 
 def test_admin_ip_allowlist_accepts_csv(monkeypatch) -> None:
