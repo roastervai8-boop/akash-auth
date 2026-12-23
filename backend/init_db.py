@@ -144,12 +144,19 @@ async def _boot_schema() -> bool:
 
 def main() -> int:
     _absolutise_sqlite_url()
-    subprocess.run(
-        [sys.executable, str(ROOT / "prepare_db.py")],
-        check=True,
-        cwd=ROOT,
-        env=os.environ.copy(),
-    )
+    try:
+        subprocess.run(
+            [sys.executable, str(ROOT / "prepare_db.py")],
+            check=True,
+            cwd=ROOT,
+            env=os.environ.copy(),
+        )
+    except Exception as exc:  # noqa: BLE001 - a boot step must never abort the boot
+        # start.sh runs under `set -e`. Letting this raise would exit the
+        # container before uvicorn binds, the deploy would be marked failed, and
+        # every EXE would sit on "connecting" until someone pressed redeploy by
+        # hand — which is precisely the downtime this whole path exists to avoid.
+        print(f"schema: prepare_db failed ({exc}) - continuing", file=sys.stderr)
 
     # start.sh runs with `set -e`, so a boot-time failure must never propagate.
     try:

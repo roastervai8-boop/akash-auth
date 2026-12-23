@@ -15,7 +15,9 @@ services:
     autoDeploy: true          # every push to main rebuilds this service
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    healthCheckPath: /api/health
+    # Deep probe: /api/health cannot see a dead connection pool, so an instance
+    # whose Postgres socket died stayed "healthy" forever and never got replaced.
+    healthCheckPath: /api/health/db
     envVars:
       - key: ENVIRONMENT
         value: production

@@ -56,6 +56,73 @@ function Warn($msg) { Write-Host "   !! $msg" -ForegroundColor Yellow }
 $started = Get-Date
 $report = [ordered]@{ started = $started.ToString("s"); steps = [ordered]@{} }
 
+# == 0. backend gate ========================================================
+# The watcher fires this pipeline twenty seconds after ANY change under
+# backend/, so a file caught mid-save used to be bumped, built, pushed and
+# deployed to Render as-is. A syntax error or a missing import then crashes the
+# container at startup and every client sits on "connecting" until the next
+# good push - which is downtime the owner never asked for.
+#
+# Nothing ships until the backend both compiles and imports. Cheap enough to
+# pay on every run (about a second), and it fails before the version bump, so a
+# rejected run leaves no trace in git.
+Step "0/5 backend gate (compile + import)"
+$gatePy = Join-Path $Root "backend\.venv\Scripts\python.exe"
+if (-not (Test-Path $gatePy)) { $gatePy = "python" }
+
+$gateSrc = @'
+import compileall, os, sys
+sys.path.insert(0, os.getcwd())  # run from backend/, so "app" is importable
+ok = bool(compileall.compile_dir("app", quiet=2, force=True))
+for name in ("init_db.py", "prepare_db.py", "bootstrap_admin.py"):
+    ok = bool(compileall.compile_file(name, quiet=2, force=True)) and ok
+if not ok:
+    print("BACKEND GATE: python will not compile", file=sys.stderr)
+    raise SystemExit(1)
+import app.main
+from app.version import API_VERSION
+print("BACKEND GATE: ok v" + API_VERSION)
+'@
+
+# Passed as a file, never as -c: PowerShell 5.1 strips the embedded double
+# quotes when it builds a native command line, which breaks any multi-line
+# python that contains string literals.
+$gateFile = Join-Path $env:TEMP "akash_gate_$PID.py"
+Set-Content -Path $gateFile -Value $gateSrc -Encoding UTF8
+
+# Development settings: importing the app must not touch the production
+# database, and the production secret checks are irrelevant to this question.
+$gateKeys = @("ENVIRONMENT", "DATABASE_URL", "JWT_SECRET", "APP_SECRET_MASTER_KEY")
+$gateSaved = @{}
+foreach ($k in $gateKeys) { $gateSaved[$k] = (Get-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue).Value }
+Set-Item -LiteralPath "Env:ENVIRONMENT" -Value "development"
+Set-Item -LiteralPath "Env:DATABASE_URL" -Value "sqlite+aiosqlite:///:memory:"
+Set-Item -LiteralPath "Env:JWT_SECRET" -Value "gate-jwt-secret-0123456789-abcdefghijklmnop"
+Set-Item -LiteralPath "Env:APP_SECRET_MASTER_KEY" -Value "gate-master-key-0123456789-abcdefghijklmnop"
+try {
+  # A traceback on stderr is the whole point of a failing gate. Under
+  # ErrorActionPreference=Stop, 2>&1 turns that stderr into a terminating
+  # ErrorRecord and we lose both the message and the exit code.
+  $ErrorActionPreference = "Continue"
+  Push-Location (Join-Path $Root "backend")
+  $gateOut = & $gatePy -B $gateFile 2>&1
+  $gateCode = $LASTEXITCODE
+} finally {
+  Pop-Location
+  $ErrorActionPreference = "Stop"
+  Remove-Item $gateFile -Force -ErrorAction SilentlyContinue
+  foreach ($k in $gateKeys) {
+    if ($null -eq $gateSaved[$k]) { Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue }
+    else { Set-Item -LiteralPath "Env:$k" -Value $gateSaved[$k] }
+  }
+}
+if ($gateCode -ne 0) {
+  $gateOut | ForEach-Object { Write-Host "   $_" -ForegroundColor Yellow }
+  throw "backend gate rejected this build - nothing was bumped, pushed or deployed"
+}
+Ok ($gateOut | Select-Object -Last 1)
+$report.steps.gate = "ok"
+
 # == 1. build ==============================================================
 Step "1/5 build panel"
 $buildArgs = @("-ExecutionPolicy", "Bypass", "-File", (Join-Path $Root "scripts\build-panel.ps1"))

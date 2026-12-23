@@ -1,5 +1,6 @@
 """Database engine and session helpers."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 
 from sqlalchemy import MetaData, create_engine
@@ -23,6 +24,37 @@ class Base(DeclarativeBase):
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
+
+
+def _postgres_kwargs() -> dict:
+    """Pool settings that survive a flaky managed Postgres.
+
+    Render's free database drops idle connections and slows hard under load.
+    With SQLAlchemy's defaults a socket that the server already closed stays in
+    the pool, and the next request blocks on it with no timeout at all: the
+    caller hangs until the edge gives up and the client shows "connecting"
+    forever, while ``/api/health`` still answers 200 because it never touches
+    the database. Every knob here exists to turn that hang into a fast,
+    visible error:
+
+    * ``pool_pre_ping``   - check the connection before handing it out
+    * ``pool_recycle``    - retire connections before the server drops them
+    * ``pool_timeout``    - fail fast instead of queueing an entire worker
+    * ``timeout``         - cap the TCP/connect phase
+    * ``command_timeout`` - cap a single statement
+    """
+    return {
+        "pool_pre_ping": True,
+        "pool_recycle": 280,
+        "pool_size": 3,
+        "max_overflow": 4,
+        "pool_timeout": 8,
+        "connect_args": {
+            "timeout": 10,
+            "command_timeout": 15,
+            "server_settings": {"application_name": "akash-auth-api"},
+        },
+    }
 
 
 def init_engine(url: str | None = None) -> AsyncEngine:
@@ -51,7 +83,7 @@ def init_engine(url: str | None = None) -> AsyncEngine:
 
         _session_factory = async_sessionmaker(_engine, expire_on_commit=False, autoflush=False)
         return _engine
-    _engine = create_async_engine(target, **kwargs)
+    _engine = create_async_engine(target, **kwargs, **_postgres_kwargs())
     _session_factory = async_sessionmaker(_engine, expire_on_commit=False, autoflush=False)
     return _engine
 
@@ -208,9 +240,30 @@ async def ensure_key_status_labels() -> str:
         return f"added={','.join(added) if added else 'none'} (had {len(labels)} labels)"
 
 
+async def database_reachable(timeout: float = 2.5) -> bool:
+    """Answer one trivial query, bounded by ``timeout``.
+
+    Used by the health endpoint so a dead pool is reported as unhealthy and the
+    host restarts the instance, instead of a process that serves 200s forever
+    while every licence call hangs. ``asyncio.wait_for`` is required: the
+    driver's own ``command_timeout`` does not apply to a connect that never
+    completes.
+    """
+    from sqlalchemy import text
+
+    try:
+        async with asyncio.timeout(timeout):
+            async with get_session_factory()() as session:
+                await session.execute(text("select 1"))
+        return True
+    except Exception:  # noqa: BLE001 - health reports the verdict, never raises
+        return False
+
+
 __all__ = [
     "Base",
     "create_all",
+    "database_reachable",
     "ensure_key_status_labels",
     "get_db",
     "get_engine",

@@ -153,8 +153,22 @@ async def _probe() -> tuple[ServiceLiveStatus, ServiceLiveStatus]:
     return github, render
 
 
+_expected: str | None = None
+_expected_done = False
+
+
 def _expected_revision() -> str | None:
-    """Head of the migration chain this build ships with."""
+    """Head of the migration chain this build ships with.
+
+    Memoised, failure included: it is a property of the code in this container,
+    so it cannot change while the process lives. Walking the alembic script
+    directory is a synchronous filesystem scan, and doing it on every panel poll
+    steals CPU from the licence calls sharing this single small worker.
+    """
+    global _expected, _expected_done
+    if _expected_done:
+        return _expected
+    value: str | None = None
     try:
         from alembic.config import Config
         from alembic.script import ScriptDirectory
@@ -163,9 +177,15 @@ def _expected_revision() -> str | None:
         cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
         cfg.set_main_option("path_separator", os.pathsep)  # silence alembic's legacy-split warning
         heads = ScriptDirectory.from_config(cfg).get_heads()
-        return heads[0] if heads else None
+        value = heads[0] if heads else None
     except Exception:  # noqa: BLE001 - a status read must never fail
-        return None
+        value = None
+    _expected = value
+    _expected_done = True
+    return value
+
+
+_migrations_cache: tuple[float, MigrationStatus | None] = (0.0, None)
 
 
 async def _migrations() -> MigrationStatus:
@@ -174,7 +194,17 @@ async def _migrations() -> MigrationStatus:
     ``start.sh`` runs migrations on boot; when one fails the container still
     serves traffic with the old schema, which is exactly how a kill-switch rule
     (e.g. the ``paused`` key status) can silently stop working in production.
+
+    Cached like the rest of the payload: the schema only moves on a deploy, and
+    an unprobed read must not occupy a pooled connection every time the panel
+    refreshes.
     """
+    global _migrations_cache
+    now = time.time()
+    stamp, cached = _migrations_cache
+    if cached is not None and now - stamp < max(1, settings.status_cache_seconds):
+        return cached
+
     applied: str | None = None
     try:
         from app.db import get_session_factory
@@ -186,11 +216,13 @@ async def _migrations() -> MigrationStatus:
     except Exception:  # noqa: BLE001 - no alembic_version table on create_all DBs
         applied = None
     expected = _expected_revision()
-    return MigrationStatus(
+    result = MigrationStatus(
         applied=applied,
         expected=expected,
         up_to_date=bool(applied and expected and applied == expected),
     )
+    _migrations_cache = (now, result)
+    return result
 
 
 @router.get("/status", response_model=DeployStatusResponse)

@@ -1,0 +1,59 @@
+name: keepalive
+
+# Render's free plan spins the API down after a stretch without incoming
+# requests, and the free Postgres sleeps with it. A sleeping service answers the
+# first call with a 502 while the container boots, which is the whole "server
+# down / connecting" complaint: the licence is fine, the instance was asleep.
+#
+# This pings the API on a schedule so it never sleeps. It runs from this repo,
+# so it costs nothing, needs no token, and the owner never has to log in
+# anywhere. Two URLs on purpose:
+#
+#   /api/health     proves the process is up (and is what the deploy scripts read)
+#   /api/health/db  forces a real "select 1", which keeps the database warm too
+#
+# GitHub's scheduler can lag a few minutes; the interval is well inside the
+# spin-down window, so a late run is harmless.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: [".github/workflows/keepalive.yml"]
+
+permissions: {}
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      API_URL: https://akash-auth-api.onrender.com
+    steps:
+      - name: wake the api
+        run: |
+          set -u
+          wake() {
+            local path="$1" label="$2" tries=0
+            while [ "$tries" -lt 3 ]; do
+              tries=$((tries + 1))
+              code="$(curl -s -o /tmp/body -w '%{http_code}' \
+                       --max-time 75 "$API_URL$path" || echo 000)"
+              if [ "$code" = "200" ]; then
+                echo "$label: up $(cat /tmp/body)"
+                return 0
+              fi
+              echo "$label: attempt $tries -> http $code"
+              sleep 10
+            done
+            echo "::warning::$label still failing after $tries attempts"
+            return 1
+          }
+          wake /api/health api
+          wake /api/health/db database

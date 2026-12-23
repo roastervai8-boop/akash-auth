@@ -1,11 +1,12 @@
 """Public SDK endpoints and the machine-readable integration manifest."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.antitamper import consume_nonce, nonce_seen, should_log_run
 from app.audit import log_audit, mask_key, user_agent
-from app.db import get_db
+from app.db import database_reachable, get_db
 from app.keyguard import cooldown_seconds, record_failure, record_success
 from app.models import Session, SessionStatus
 from app.schemas import (
@@ -219,13 +220,50 @@ async def _log_login_attempt(
 @router.get("/health")
 async def health() -> dict[str, str]:
     # `version` is the live build marker: compare it with the release you
-    # pushed to know whether Railway actually rolled the new image out.
+    # pushed to know whether the host actually rolled the new image out.
+    # Deliberately database-free: the deploy scripts poll this the moment the
+    # process binds, and a cold managed Postgres would make a good build look
+    # failed. Use /api/health/db for the deep probe.
     return {
         "status": "ok",
         "service": "akash-auth",
         "protocol": "akash-auth/v1",
         "version": API_VERSION,
     }
+
+
+# Consecutive deep-probe failures before the endpoint starts answering 503.
+# One blip must never restart a healthy instance (a restart costs the clients
+# more downtime than the blip did), but a pool that stays dead has to.
+_DB_DOWN_AFTER = 3
+_db_fails = 0
+
+
+@router.get("/health/db")
+async def health_db() -> JSONResponse:
+    """Liveness plus a real database round trip — the host's health target.
+
+    ``/api/health`` cannot see a dead connection pool, so an instance whose
+    database socket died kept reporting itself healthy and the host never
+    replaced it: licence calls hung until the edge gave up and the client sat
+    on "connecting". This endpoint answers ``select 1`` under a hard timeout so
+    that state is detectable, and after ``_DB_DOWN_AFTER`` consecutive failures
+    it returns 503, which gets the instance restarted.
+    """
+    global _db_fails
+    up = await database_reachable()
+    _db_fails = 0 if up else _db_fails + 1
+    healthy = up or _db_fails < _DB_DOWN_AFTER
+    return JSONResponse(
+        status_code=200 if healthy else 503,
+        content={
+            "status": "ok" if healthy else "degraded",
+            "service": "akash-auth",
+            "version": API_VERSION,
+            "database": "up" if up else "down",
+            "db_failures": _db_fails,
+        },
+    )
 
 
 @router.post("/sdk/apps/verify", response_model=AppVerifyResponse)
