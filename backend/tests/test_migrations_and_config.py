@@ -57,6 +57,30 @@ def test_every_migration_exposes_upgrade_and_downgrade() -> None:
         assert hasattr(module, "downgrade"), f"{rev.revision} has no downgrade()"
 
 
+def test_head_revision_adds_the_paused_key_status() -> None:
+    """The panel's pause/resume depends on this revision being the head."""
+    script = _script_directory()
+    assert script.get_heads() == ["0008_key_paused_status"]
+
+
+def test_paused_status_migration_is_safe_on_postgres() -> None:
+    """Render runs this inside a transaction on PostgreSQL.
+
+    ``ALTER TYPE ... ADD VALUE`` inside a transaction block aborts the whole
+    upgrade, and ``BEFORE``/``AFTER`` needs PostgreSQL 12+. Both made the
+    ``paused`` status a 500 in production while the container kept serving.
+    """
+    source = (VERSIONS_DIR / "0008_key_paused_status.py").read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()"): source.index("def downgrade()")]
+
+    assert "autocommit_block()" in upgrade, "ADD VALUE must run outside the transaction"
+    statements = [line for line in upgrade.splitlines() if "ADD VALUE" in line]
+    assert any("exec_driver_sql" in line for line in statements), "no ADD VALUE is executed"
+    assert all("BEFORE" not in line and "AFTER" not in line for line in statements), "PG 12+ only"
+    assert "IF NOT EXISTS" in upgrade
+    assert '"paused" in labels' in upgrade, "a retried boot must stay idempotent"
+
+
 def test_admin_ip_allowlist_accepts_csv(monkeypatch) -> None:
     monkeypatch.setenv("ADMIN_IP_ALLOWLIST", "203.0.113.7, 198.51.100.4")
     settings = Settings(_env_file=None)

@@ -17,6 +17,8 @@ import {
   formatDeployTime,
   mergeLiveStatus,
   relativeDeployTime,
+  schemaIsStale,
+  schemaStatusLabel,
   statusSourceLabel,
   versionsInSync,
   type LiveDeployStatus,
@@ -149,6 +151,14 @@ export function DeployStatusPanel() {
           <span className={live ? "text-emerald-fg" : "text-ink-4"}>
             {live ? `api ${formatDeployTime(live.generated_at)}` : "api unreachable — baked values only"}
           </span>
+          {live ? (
+            <>
+              <span className="text-ink-4/50">·</span>
+              <span className={schemaIsStale(live.migrations) ? "text-amber-fg" : "text-ink-4"}>
+                {schemaStatusLabel(live.migrations)}
+              </span>
+            </>
+          ) : null}
         </div>
       </div>
 

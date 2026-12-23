@@ -161,6 +161,7 @@ def _expected_revision() -> str | None:
 
         cfg = Config(str(BACKEND_DIR / "alembic.ini"))
         cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+        cfg.set_main_option("path_separator", os.pathsep)  # silence alembic's legacy-split warning
         heads = ScriptDirectory.from_config(cfg).get_heads()
         return heads[0] if heads else None
     except Exception:  # noqa: BLE001 - a status read must never fail

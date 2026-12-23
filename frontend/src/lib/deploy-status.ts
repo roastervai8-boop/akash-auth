@@ -51,6 +51,17 @@ export interface LiveDeployStatus {
   github: LiveServiceStatus;
   netlify: LiveServiceStatus;
   render: LiveServiceStatus;
+  migrations?: LiveMigrationStatus;
+}
+
+/**
+ * Alembic state of the API's database. A migration that failed on the server
+ * leaves the old schema in place, so the panel has to say so out loud.
+ */
+export interface LiveMigrationStatus {
+  applied: string | null;
+  expected: string | null;
+  up_to_date: boolean;
 }
 
 export const DEPLOY_STATUS = deployStatus as DeployStatus;
@@ -117,6 +128,20 @@ export function statusSourceLabel(service: ServiceStatus | undefined): string {
     default:
       return "unknown";
   }
+}
+
+/** True when the live database schema is not the one this build expects. */
+export function schemaIsStale(migrations: LiveMigrationStatus | undefined): boolean {
+  return !!migrations && !migrations.up_to_date;
+}
+
+/** One-line schema state for the API row of the panel. */
+export function schemaStatusLabel(migrations: LiveMigrationStatus | undefined): string {
+  if (!migrations) return "schema unknown";
+  const { applied, expected } = migrations;
+  if (migrations.up_to_date && applied) return `schema ${applied}`;
+  if (applied && expected && applied !== expected) return `schema behind: ${applied} → ${expected}`;
+  return expected ? `schema unconfirmed (expects ${expected})` : "schema unconfirmed";
 }
 
 export interface ServiceMeta {
