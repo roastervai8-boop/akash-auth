@@ -30,6 +30,18 @@ def _is_sqlite() -> bool:
     return op.get_bind().dialect.name == "sqlite"
 
 
+def _pg_labels(bind) -> list[str]:
+    """Labels of the native ``key_status`` enum, empty when it is not one."""
+    rows = bind.execute(
+        sa.text(
+            "select e.enumlabel from pg_type t "
+            "join pg_enum e on e.enumtypid = t.oid "
+            "where t.typname = 'key_status'"
+        )
+    )
+    return [row[0] for row in rows]
+
+
 def upgrade() -> None:
     if _is_sqlite():
         # Batch-recreate the table so the CHECK constraint learns "paused".
@@ -43,7 +55,20 @@ def upgrade() -> None:
         return
 
     # PostgreSQL: enum values can only be appended, never removed.
-    op.execute("ALTER TYPE key_status ADD VALUE IF NOT EXISTS 'paused' BEFORE 'inactive'")
+    bind = op.get_bind()
+    labels = _pg_labels(bind)
+    if not labels:
+        # Not a native enum here (plain VARCHAR / domain-less column): there is
+        # no type to extend, and inventing one would break the existing rows.
+        return
+    if "paused" in labels:
+        return  # already applied - idempotent, so a retried boot is safe
+
+    # ADD VALUE needs its own statement: it cannot run inside the transaction
+    # block Alembic opens. BEFORE/AFTER is PostgreSQL 12+ only and label order
+    # is never compared anywhere, so the value is simply appended.
+    with op.get_context().autocommit_block():
+        bind.exec_driver_sql("ALTER TYPE key_status ADD VALUE IF NOT EXISTS 'paused'")
 
 
 def downgrade() -> None:

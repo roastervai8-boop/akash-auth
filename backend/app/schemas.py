@@ -619,9 +619,22 @@ class ServiceLiveStatus(BaseModel):
     source: Literal["live", "build", "boot", "panel"] = "build"
 
 
+class MigrationStatus(BaseModel):
+    """Alembic state of the database this process is talking to.
+
+    A failed migration leaves the API serving the old schema, so a kill-switch
+    rule can be dead in production while `/api/health` still says ok.
+    """
+
+    applied: str | None = None
+    expected: str | None = None
+    up_to_date: bool = False
+
+
 class DeployStatusResponse(BaseModel):
     version: str
     generated_at: str
     github: ServiceLiveStatus
     netlify: ServiceLiveStatus
     render: ServiceLiveStatus
+    migrations: MigrationStatus = MigrationStatus()

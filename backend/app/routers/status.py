@@ -12,6 +12,9 @@ version. This endpoint answers from the running process instead:
 - ``netlify`` : reported by the panel itself - the bundle the browser is running
                 *is* the published build, and there is no token-free way for the
                 API to read Netlify's publish time.
+- ``migrations``: the alembic revision stamped in the database against the head
+                this build ships with, so a silently failed migration is visible
+                in the panel instead of turning the kill-switch into a 500.
 
 GitHub is read unauthenticated (public repo), the payload carries versions and
 timestamps only, and a probe failure degrades to the fallback instead of
@@ -22,18 +25,22 @@ import os
 import re
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import httpx
 from fastapi import APIRouter
+from sqlalchemy import text
 
 from app.config import settings
-from app.schemas import DeployStatusResponse, ServiceLiveStatus
+from app.schemas import DeployStatusResponse, MigrationStatus, ServiceLiveStatus
 from app.version import API_VERSION
 
 router = APIRouter(tags=["status"])
 
 # Import time of this module == the moment this build started serving.
 BOOT_AT = datetime.now(timezone.utc)
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 _VERSION_IN_MESSAGE = re.compile(r"v?(\d+\.\d+\.\d+)")
 _GITHUB_HEADERS = {
@@ -146,6 +153,45 @@ async def _probe() -> tuple[ServiceLiveStatus, ServiceLiveStatus]:
     return github, render
 
 
+def _expected_revision() -> str | None:
+    """Head of the migration chain this build ships with."""
+    try:
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+
+        cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+        cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+        heads = ScriptDirectory.from_config(cfg).get_heads()
+        return heads[0] if heads else None
+    except Exception:  # noqa: BLE001 - a status read must never fail
+        return None
+
+
+async def _migrations() -> MigrationStatus:
+    """Compare the stamped alembic revision with the one this build expects.
+
+    ``start.sh`` runs migrations on boot; when one fails the container still
+    serves traffic with the old schema, which is exactly how a kill-switch rule
+    (e.g. the ``paused`` key status) can silently stop working in production.
+    """
+    applied: str | None = None
+    try:
+        from app.db import get_session_factory
+
+        async with get_session_factory()() as db:
+            applied = (await db.execute(
+                text("select version_num from alembic_version limit 1")
+            )).scalar_one_or_none()
+    except Exception:  # noqa: BLE001 - no alembic_version table on create_all DBs
+        applied = None
+    expected = _expected_revision()
+    return MigrationStatus(
+        applied=applied,
+        expected=expected,
+        up_to_date=bool(applied and expected and applied == expected),
+    )
+
+
 @router.get("/status", response_model=DeployStatusResponse)
 async def deploy_status() -> DeployStatusResponse:
     """Per-service version + deploy time, measured live by the running API."""
@@ -168,4 +214,5 @@ async def deploy_status() -> DeployStatusResponse:
         github=_cache["github"],  # type: ignore[arg-type]
         netlify=netlify,
         render=_cache["render"],  # type: ignore[arg-type]
+        migrations=await _migrations(),
     )

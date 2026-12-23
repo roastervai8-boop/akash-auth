@@ -137,3 +137,33 @@ async def test_status_carries_no_secret(client: AsyncClient, monkeypatch: pytest
     ):
         assert secret not in body
     assert "password" not in body.lower()
+
+
+async def test_status_reports_the_expected_migration(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The panel must be able to see a migration that failed on the server."""
+    _stub_github(monkeypatch, [HEAD_COMMIT])
+    data = (await client.get("/api/status")).json()
+
+    assert data["migrations"]["expected"] == "0008_key_paused_status"
+    assert data["migrations"]["expected"] == status_router._expected_revision()
+    # this database was built by create_all, so nothing is stamped and the
+    # panel has to be told the schema is not confirmed rather than shown as ok
+    assert data["migrations"]["applied"] is None
+    assert data["migrations"]["up_to_date"] is False
+
+
+async def test_status_marks_a_current_schema(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_github(monkeypatch, [HEAD_COMMIT])
+
+    async def stamped():
+        return status_router.MigrationStatus(
+            applied="0008_key_paused_status", expected="0008_key_paused_status", up_to_date=True
+        )
+
+    monkeypatch.setattr(status_router, "_migrations", stamped)
+    data = (await client.get("/api/status")).json()
+    assert data["migrations"] == {
+        "applied": "0008_key_paused_status",
+        "expected": "0008_key_paused_status",
+        "up_to_date": True,
+    }
