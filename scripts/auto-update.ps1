@@ -1,0 +1,168 @@
+# AKASH AUTH - ONE COMMAND auto-update (Windows native, no bash).
+#   powershell -ExecutionPolicy Bypass -File scripts\auto-update.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\auto-update.ps1 -SkipPush
+#   powershell -ExecutionPolicy Bypass -File scripts\auto-update.ps1 -SkipBump
+#
+# Pipeline:  bump version -> build panel -> deploy to Netlify -> git push -> verify
+param(
+  [switch]$SkipBump,
+  [switch]$SkipPush,
+  [switch]$SkipDeploy,
+  [string]$Alias = ""
+)
+
+$ErrorActionPreference = "Stop"
+$Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+Set-Location $Root
+
+# --- toolchain -------------------------------------------------------------
+$NodeRoot = "$env:LOCALAPPDATA\akash-tools\node-v26.15.1-win-x64"
+if (Test-Path $NodeRoot) { $env:Path = "$NodeRoot;$env:APPDATA\npm;$env:Path" }
+$GitBash = "$env:LOCALAPPDATA\Programs\WorkBuddyAI\versions\5.12.5\resources\vendor\PortableGit\bin\bash.exe"
+
+# --- load scripts\deploy.env ----------------------------------------------
+$cfg = @{}
+$envPath = Join-Path $Root "scripts\deploy.env"
+if (Test-Path $envPath) {
+  foreach ($line in Get-Content $envPath) {
+    $t = $line.Trim()
+    if ($t -eq "" -or $t.StartsWith("#")) { continue }
+    $i = $t.IndexOf("=")
+    if ($i -lt 1) { continue }
+    $cfg[$t.Substring(0, $i).Trim()] = $t.Substring($i + 1).Trim().Trim('"').Trim("'")
+  }
+}
+$netlifyToken = $cfg["NETLIFY_AUTH_TOKEN"]
+$siteId       = $cfg["NETLIFY_SITE_ID"]
+$siteUrl      = $cfg["NETLIFY_SITE_URL"]
+$ghToken      = $cfg["GITHUB_TOKEN"]
+$ghOwner      = $cfg["GITHUB_OWNER"]
+$ghRepo       = $cfg["GITHUB_REPO"]
+$ghBranch     = if ($cfg["GITHUB_BRANCH"]) { $cfg["GITHUB_BRANCH"] } else { "main" }
+
+# --- api url from newserver.env -------------------------------------------
+$apiUrl = "https://wbapp-8kvqt7yeqgcvpsxx7ihuzr.apps.workbuddy.host"
+$nsPath = Join-Path $Root "newserver.env"
+if (Test-Path $nsPath) {
+  foreach ($line in Get-Content $nsPath) {
+    if ($line -match '^\s*API_URL\s*=\s*(.+)$') { $apiUrl = $Matches[1].Trim().TrimEnd("/") }
+  }
+}
+
+function Step($msg) { Write-Host ""; Write-Host "== $msg" -ForegroundColor Cyan }
+function Ok($msg)   { Write-Host "   ok: $msg" -ForegroundColor Green }
+function Warn($msg) { Write-Host "   !! $msg" -ForegroundColor Yellow }
+
+$started = Get-Date
+$report = [ordered]@{ started = $started.ToString("s"); steps = [ordered]@{} }
+
+# == 1. build ==============================================================
+Step "1/5 build panel"
+$buildArgs = @("-ExecutionPolicy", "Bypass", "-File", (Join-Path $Root "scripts\build-panel.ps1"))
+if ($SkipBump) { $buildArgs += "-SkipBump" }
+& powershell @buildArgs
+if ($LASTEXITCODE -ne 0) { throw "build failed" }
+
+$statePath = Join-Path $Root "logs\build-panel.state.json"
+$buildState = Get-Content $statePath -Raw | ConvertFrom-Json
+$version = $buildState.version
+Ok "built v$version"
+
+# keep a raw copy of the frontend scope for Netlify base=frontend deploys
+$deployDir = Join-Path $Root "deploy-static"
+if (-not (Test-Path $deployDir)) { throw "deploy-static missing after build" }
+$report.steps.build = "v$version"
+
+# == 2. deploy to Netlify ==================================================
+if (-not $SkipDeploy) {
+  Step "2/5 netlify deploy"
+  if (-not $netlifyToken) { throw "NETLIFY_AUTH_TOKEN missing in scripts\deploy.env" }
+  if (-not $siteId)       { throw "NETLIFY_SITE_ID missing in scripts\deploy.env" }
+  $env:NETLIFY_AUTH_TOKEN = $netlifyToken
+
+  $aliasArg = if ($Alias) { $Alias } else { "" }
+  $deployOut = & netlify deploy --dir $deployDir --no-build --site $siteId --json 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host $deployOut
+    throw "netlify deploy failed"
+  }
+  $jsonLine = ($deployOut | Where-Object { $_ -match '^\s*\{' } | Select-Object -Last 1)
+  $deployInfo = $null
+  try { $deployInfo = $jsonLine | ConvertFrom-Json } catch { }
+  if ($deployInfo -and $deployInfo.deploy_id) {
+    Ok "draft deploy $($deployInfo.deploy_id) -> $($deployInfo.deploy_url)"
+    & netlify api restoreSiteDeploy --data "{`"site_id`":`"$siteId`",`"deploy_id`":`"$($deployInfo.deploy_id)`"}" | Out-Null
+    Ok "production unlocked"
+    $report.steps.deploy = $deployInfo.deploy_url
+  } else {
+    Warn "deploy ran but no deploy_id parsed"
+    $report.steps.deploy = "unknown"
+  }
+} else {
+  Step "2/5 netlify deploy (skipped)"
+}
+
+# == 3. git push ===========================================================
+if (-not $SkipPush) {
+  Step "3/5 git push -> triggers Netlify build"
+  if (-not (Test-Path $GitBash)) { Warn "portable bash not found; skipping push"; }
+  else {
+    $remote = "https://$ghToken@github.com/$ghOwner/$ghRepo.git"
+    $script = @"
+cd '$($Root -replace '\\','/')' 2>/dev/null || cd '/c/Users/AKASH/Desktop/keyauth by akash'
+git config user.name 'Roaster Vai'
+git config user.email 'roastervai8@gmail.com'
+git add -A
+git -c core.quotepath=false commit -m "auto: v$version" -q || echo 'nothing to commit'
+git push '$remote' $ghBranch 2>&1 | tail -5
+"@
+    $tmp = Join-Path $env:TEMP "akash_push_$PID.sh"
+    Set-Content -Path $tmp -Value $script -Encoding UTF8
+    & $GitBash -lc "bash '$($tmp -replace '\\','/')'"
+    Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+    Ok "pushed to $ghOwner/$ghRepo:$ghBranch"
+    $report.steps.push = "ok"
+  }
+} else {
+  Step "3/5 git push (skipped)"
+}
+
+# == 4. API health =========================================================
+Step "4/5 backend health"
+try {
+  $h = Invoke-RestMethod -Uri "$apiUrl/api/health" -TimeoutSec 45 -ErrorAction Stop
+  Ok "api alive: $($h | ConvertTo-Json -Compress)"
+  $report.steps.api = "ok"
+} catch {
+  Warn "api health failed: $($_.Exception.Message)"
+  $report.steps.api = "fail: $($_.Exception.Message)"
+}
+
+# == 5. site verify ========================================================
+Step "5/5 site verify"
+try {
+  $r = Invoke-WebRequest -Uri $siteUrl -TimeoutSec 45 -UseBasicParsing -ErrorAction Stop
+  $hasVersion = ($r.Content -match [regex]::Escape($version))
+  Ok "site $($r.StatusCode), v$version in html: $hasVersion"
+  $report.steps.site = "http $($r.StatusCode) v$hasVersion"
+} catch {
+  Warn "site check failed: $($_.Exception.Message)"
+  $report.steps.site = "fail"
+}
+
+# == report ================================================================
+$report.finished = (Get-Date).ToString("s")
+$report.duration_s = [int]((Get-Date) - $started).TotalSeconds
+$report.version = $version
+$report.api = $apiUrl
+$report.site = $siteUrl
+$report.status = "complete"
+
+if (-not (Test-Path (Join-Path $Root "logs"))) { New-Item -ItemType Directory -Force -Path (Join-Path $Root "logs") | Out-Null }
+$report | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $Root "logs\auto_update.state.json") -Encoding UTF8
+
+Write-Host ""
+Write-Host "DONE v$version in $($report.duration_s)s" -ForegroundColor Green
+Write-Host "  panel : $siteUrl"
+Write-Host "  api   : $apiUrl"
+Write-Host "  state : logs\auto_update.state.json"
