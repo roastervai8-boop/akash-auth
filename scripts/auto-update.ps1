@@ -120,7 +120,7 @@ git push '$remote' $ghBranch 2>&1 | tail -5
     Set-Content -Path $tmp -Value $script -Encoding UTF8
     & $GitBash -lc "bash '$($tmp -replace '\\','/')'"
     Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-    Ok "pushed to $ghOwner/$ghRepo:$ghBranch"
+    Ok "pushed to $ghOwner/$ghRepo`:$ghBranch"
     $report.steps.push = "ok"
   }
 } else {
