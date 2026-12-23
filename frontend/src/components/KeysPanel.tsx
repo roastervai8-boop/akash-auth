@@ -529,6 +529,7 @@ export function KeysPanel({
               { id: "all", label: "All" },
               { id: "active", label: "Active" },
               { id: "unlimited", label: "∞ Unlimited" },
+              { id: "paused", label: "Paused" },
               { id: "inactive", label: "Inactive" },
               { id: "banned", label: "Banned" },
             ] as const

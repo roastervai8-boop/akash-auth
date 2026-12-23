@@ -177,6 +177,7 @@ def _snippets_cpp(api_url: str, app_id: str, version: str, pub_key: str) -> list
 
 #include <windows.h>
 
+#include <cstdio>
 #include <functional>
 #include <string>
 
@@ -188,6 +189,69 @@ struct GateResult {{
     std::string session_token;
     std::string secret_config;  // server-gated variable: MAIN_CONFIG
 }};
+
+// Human-readable text for every rejection reason the API can return. This is
+// what the in-app window shows; the CMD only ever sees cmd_line().
+inline std::string describe(const std::string& reason) {{
+    if (reason == "OUTDATED_VERSION" || reason == "VERSION_REQUIRED") return "new version updated";
+    if (reason == "APP_NOT_FOUND" ||
+        reason == "INVALID_APP")      return "application deleted";
+    if (reason == "APP_DISABLED")       return "application closed by admin";
+    if (reason == "KEY_PAUSED")         return "paused";
+    if (reason == "KEY_INACTIVE")       return "inactive";
+    if (reason == "KEY_BANNED")         return "blacklisted / banned";
+    if (reason == "KEY_EXPIRED")        return "key expired";
+    if (reason == "KEY_DELETED" ||
+        reason == "KEY_NOW_INVALID")    return "key deleted";
+    if (reason == "INVALID_KEY")        return "invalid key";
+    if (reason == "DEVICE_BANNED")      return "device banned";
+    if (reason == "SESSION_REVOKED")    return "session revoked by admin";
+    if (reason == "INVALID_SERVER_SIGNATURE") return "server signature invalid";
+    return reason;
+}}
+
+// The only two lines the console is allowed to carry. Empty means the reason is
+// window-only and must never reach the CMD.
+inline std::string cmd_line(const std::string& reason) {{
+    if (reason == "OUTDATED_VERSION" || reason == "VERSION_REQUIRED")
+        return "new version updated";
+    if (reason == "APP_NOT_FOUND" || reason == "INVALID_APP")
+        return "application deleted";
+    return std::string();
+}}
+
+// Prints the operator line when this reason earns one. Silent otherwise.
+inline void print_cmd(const std::string& reason) {{
+    const std::string line = cmd_line(reason);
+    if (!line.empty()) {{
+        std::printf("%s\\n", line.c_str());
+        std::fflush(stdout);
+    }}
+}}
+
+// Fatal reasons close the app now; transient ones only report.
+inline bool fatal(const std::string& reason) {{
+    return reason == "OUTDATED_VERSION" || reason == "VERSION_REQUIRED" ||
+           reason == "APP_NOT_FOUND"    || reason == "INVALID_APP" ||
+           reason == "APP_DISABLED"     || reason == "KEY_PAUSED" ||
+           reason == "KEY_INACTIVE"     || reason == "KEY_BANNED" ||
+           reason == "KEY_EXPIRED"      || reason == "KEY_DELETED" ||
+           reason == "KEY_NOW_INVALID"  || reason == "INVALID_KEY" ||
+           reason == "SESSION_REVOKED"  || reason == "DEVICE_BANNED" ||
+           reason == "INVALID_SERVER_SIGNATURE";
+}}
+
+// Pulls the reason out of a decision body so a deleted application can report
+// "application deleted" instead of a generic rejection.
+inline std::string reason_of(const std::string& body,
+                             const std::string& fallback) {{
+    const std::string needle = "\\"reason\\":\\"";
+    const size_t at = body.find(needle);
+    if (at == std::string::npos) return fallback;
+    const size_t start = at + needle.size();
+    const size_t end = body.find('\\"', start);
+    return end == std::string::npos ? fallback : body.substr(start, end - start);
+}}
 
 // Call BEFORE the main window opens. Nothing in the main page may run earlier.
 inline GateResult unlock(const std::string& license_key,
@@ -205,7 +269,8 @@ inline GateResult unlock(const std::string& license_key,
     // 1. Verify the server itself (fake local servers are rejected here).
     const std::string app_probe = auth.verifyApplication();
     if (app_probe.find("\\"valid\\":true") == std::string::npos) {{
-        out.reason = "APP_REJECTED";
+        out.reason = reason_of(app_probe, "APP_REJECTED");
+        print_cmd(out.reason);   // "application deleted" when the row is gone
         return out;
     }}
 
@@ -227,9 +292,16 @@ inline GateResult unlock(const std::string& license_key,
 
     // 3. Continuous main-page scan: version change / ban / revoke kills the app.
     auth.startMainPageScanner(session, [](const std::string& reason) {{
-        MessageBoxA(nullptr, ("Access closed: " + reason).c_str(),
-                    "AKASH AUTH", MB_ICONERROR);
-        ExitProcess(1);
+        // Every heartbeat failure lands here: version bump, ban, pause,
+        // delete, or the admin disabling the app. The EXE dies on the spot.
+        // The CMD only ever gets the two operator lines; the reason text is
+        // for the in-app window.
+        const std::string text = describe(reason);
+        if (fatal(reason)) {{
+            print_cmd(reason);
+            MessageBoxA(nullptr, text.c_str(), "AKASH AUTH", MB_ICONERROR);
+            ExitProcess(1);
+        }}
     }});
 
     out.ok = true;
@@ -409,6 +481,52 @@ import sys
 from akash_auth_client import AkashAuthClient, AkashAuthError
 
 
+_KILL_TEXT = {{
+    "OUTDATED_VERSION": "new version updated",
+    "VERSION_REQUIRED": "new version updated",
+    "APP_NOT_FOUND": "application deleted",
+    "INVALID_APP": "application deleted",
+    "APP_DISABLED": "application closed by admin",
+    "KEY_PAUSED": "paused",
+    "KEY_INACTIVE": "inactive",
+    "KEY_BANNED": "blacklisted / banned",
+    "KEY_EXPIRED": "key expired",
+    "KEY_DELETED": "key deleted",
+    "KEY_NOW_INVALID": "key deleted",
+    "INVALID_KEY": "invalid key",
+    "SESSION_REVOKED": "session revoked by admin",
+    "DEVICE_BANNED": "device banned",
+    "INVALID_SERVER_SIGNATURE": "server signature invalid",
+}}
+
+# The CMD is allowed to show exactly two lines. Anything else belongs in the
+# app window, so _kill_switch stays silent for it and the UI shows _KILL_TEXT.
+_CMD_BANNERS = {{
+    "OUTDATED_VERSION": "new version updated",
+    "VERSION_REQUIRED": "new version updated",
+    "APP_NOT_FOUND": "application deleted",
+    "INVALID_APP": "application deleted",
+}}
+
+
+def window_text(reason: str) -> str:
+    """Text for the in-app window / dialog. Never written to the console."""
+    return _KILL_TEXT.get(reason, reason)
+
+
+def cmd_line(reason: str) -> str | None:
+    """The operator line this reason earns in the CMD, or None for window-only."""
+    return _CMD_BANNERS.get(reason)
+
+
+def _kill_switch(reason: str) -> None:
+    """Close the EXE: CMD gets only the two operator lines, the rest is UI-only."""
+    banner = cmd_line(reason)
+    if banner is not None:
+        print(banner, flush=True)
+    sys.exit(1)
+
+
 def unlock_main_page(license_key: str, username: str, device_id: str) -> dict:
     """Call this BEFORE the main window opens. Nothing else may run first."""
     client = AkashAuthClient(
@@ -421,7 +539,11 @@ def unlock_main_page(license_key: str, username: str, device_id: str) -> dict:
     # 1. Verify the server (fake local servers are rejected here).
     probe = client.verify_application()
     if not probe.get("valid"):
-        raise AkashAuthError(str(probe.get("reason", "APP_REJECTED")), 403)
+        reason = str(probe.get("reason", "APP_REJECTED"))
+        banner = cmd_line(reason)
+        if banner is not None:
+            print(banner, flush=True)   # "application deleted" reaches the CMD
+        raise AkashAuthError(reason, 403)
 
     # 2. Real user login; the SDK verifies the Ed25519 signature.
     auth = client.authenticate(license_key, username, device_id, platform="python")
@@ -431,7 +553,7 @@ def unlock_main_page(license_key: str, username: str, device_id: str) -> dict:
     # 3. Continuous main-page scan: ban / version change ends the process.
     client.start_main_page_scanner(
         auth,
-        on_failure=lambda reason: sys.exit(f"Access closed: {{reason}}"),
+        on_failure=_kill_switch,
     )
 
     # The main page needs this server value to render at all.
@@ -443,7 +565,8 @@ def unlock_main_page(license_key: str, username: str, device_id: str) -> dict:
     wiring = f'''# {PROTECTED_MARKER} - AKASH AUTH wiring for a Python desktop app (tkinter)
 import tkinter as tk
 
-from akash_main_gate import unlock_main_page
+from akash_auth_client import AkashAuthError
+from akash_main_gate import unlock_main_page, window_text
 
 
 def main() -> None:
@@ -456,8 +579,10 @@ def main() -> None:
             username=load_username(),
             device_id=load_device_id(),
         )
-    except Exception as exc:
-        tk.messagebox.showerror("AKASH AUTH", f"Access denied: {{exc}}")
+    except AkashAuthError as exc:
+        # The window carries the reason text; the CMD only ever saw the two
+        # operator lines printed by the gate itself.
+        tk.messagebox.showerror("AKASH AUTH", window_text(exc.reason))
         raise SystemExit(1)
 
     # Server-gated configuration drives the real main page.

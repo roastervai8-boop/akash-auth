@@ -73,7 +73,7 @@ export interface KeyRecord {
   application_app_id: string | null;
   application_name: string | null;
   label: string | null;
-  status: "active" | "inactive" | "banned";
+  status: "active" | "paused" | "inactive" | "banned";
   expires_at: string | null;
   device_limit: number;
   created_at: string;
@@ -619,7 +619,7 @@ export async function convertLegacyKeys(applicationId?: string): Promise<BulkKey
 
 export async function updateKey(
   keyId: string,
-  patch: { status?: "active" | "inactive" | "banned"; device_limit?: number },
+  patch: { status?: "active" | "paused" | "inactive" | "banned"; device_limit?: number },
 ): Promise<KeyRecord> {
   return apiFetch<KeyRecord>(`/api/admin/keys/${encodeURIComponent(keyId)}`, {
     method: "PATCH",
@@ -629,7 +629,7 @@ export async function updateKey(
 
 export async function updateKeyStatus(
   keyId: string,
-  status: "active" | "inactive" | "banned",
+  status: "active" | "paused" | "inactive" | "banned",
 ): Promise<KeyRecord> {
   return updateKey(keyId, { status });
 }

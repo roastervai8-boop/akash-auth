@@ -1,19 +1,19 @@
 ﻿{
-    "generated_at":  "2026-12-23T08:58:29.8960989Z",
+    "generated_at":  "2026-12-23T09:55:22.6728487Z",
     "github":  {
-                   "version":  "2.17.7",
-                   "deployed_at":  "2026-12-23T08:38:15Z",
-                   "sha":  "f43048b",
-                   "message":  "auto: v2.17.7"
+                   "version":  "2.17.9",
+                   "deployed_at":  "2026-12-23T09:03:33Z",
+                   "sha":  "f633549",
+                   "message":  "fix: admin bootstrap self-heals baked akash account"
                },
     "netlify":  {
-                    "version":  "2.17.8",
-                    "deployed_at":  "2026-12-23T08:38:16.034Z",
-                    "deploy_id":  "6b2b8873ac725d2f7c30c2eb"
+                    "version":  "2.17.9",
+                    "deployed_at":  "2026-12-23T08:59:07.559Z",
+                    "deploy_id":  "6b2b8d564aed050cc449078e"
                 },
     "render":  {
-                   "version":  "2.17.7",
-                   "deployed_at":  "2026-12-23T08:58:29.8960989Z",
+                   "version":  "2.17.8",
+                   "deployed_at":  "2026-12-23T09:55:22.6728487Z",
                    "online":  true,
                    "url":  "https://akash-auth-api.onrender.com"
                }

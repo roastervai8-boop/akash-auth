@@ -13,6 +13,104 @@ using System.Threading.Tasks;
 
 namespace Akash.Auth;
 
+/// <summary>
+/// Maps every rejection reason the API can send into a short, human-readable
+/// line for the in-app window. This is what closes the EXE.
+/// The CMD only ever receives <see cref="VERSION_BANNER"> and
+/// <see cref="APP_DELETED_BANNER">; everything else stays inside the app.
+/// </summary>
+public static class KillSwitch
+{
+    /// <summary>Printed when the server refuses an old build.</summary>
+    public const string VERSION_BANNER = "new version updated";
+
+    /// <summary>Printed when the application row was deleted by the admin.</summary>
+    public const string APP_DELETED_BANNER = "application deleted";
+
+    public static string Describe(string reason) => reason switch
+    {
+        // ---- build / version ----
+        "OUTDATED_VERSION" => VERSION_BANNER + " - close this EXE and download the latest build.",
+        "VERSION_REQUIRED" => VERSION_BANNER + " - this client did not send app_version.",
+
+        // ---- application killed by the admin ----
+        "APP_NOT_FOUND" => APP_DELETED_BANNER,
+        "INVALID_APP" => APP_DELETED_BANNER,
+        "APP_DISABLED" => "application closed by admin",
+        "APP_SECRET_INVALID" => "application secret rejected",
+
+        // ---- key state ----
+        "KEY_PAUSED" => "paused",
+        "KEY_INACTIVE" => "inactive",
+        "KEY_BANNED" => "blacklisted / banned",
+        "KEY_EXPIRED" => "key expired",
+        "KEY_DELETED" => "key deleted",
+        "KEY_NOW_INVALID" => "key deleted",
+        "INVALID_KEY" => "invalid key",
+        "KEY_APP_MISMATCH" => "key belongs to another application",
+
+        // ---- device ----
+        "DEVICE_BANNED" => "device banned",
+        "DEVICE_LIMIT_REACHED" => "device limit reached",
+        "DEVICE_BOUND_TO_OTHER_KEY" => "device bound to another key",
+        "DEVICE_MISMATCH" => "device mismatch",
+
+        // ---- session ----
+        "SESSION_REVOKED" => "session revoked by admin",
+        "SESSION_EXPIRED" => "session expired",
+        "SESSION_INVALID" => "session invalid",
+
+        // ---- transport / tamper ----
+        "INVALID_SERVER_SIGNATURE" => "server signature invalid",
+        "SCAN_FAILED" => "integrity scan failed",
+        _ => reason,
+    };
+
+    /// <summary>
+    /// The only two lines the console is ever allowed to carry. Returns null for
+    /// every other reason, which must be rendered inside the app window instead.
+    /// </summary>
+    public static string ConsoleBanner(string reason) => reason switch
+    {
+        "OUTDATED_VERSION" or "VERSION_REQUIRED" => VERSION_BANNER,
+        "APP_NOT_FOUND" or "INVALID_APP" => APP_DELETED_BANNER,
+        _ => null,
+    };
+
+    /// <summary>True when <see cref="ConsoleBanner"/> has a line for this reason.</summary>
+    public static bool HasConsoleBanner(string reason) => ConsoleBanner(reason) != null;
+
+    /// <summary>
+    /// True when the kill-switch just closed the app (as opposed to a normal
+    /// transient network error). Callers show <see cref="Describe"/> then exit.
+    /// </summary>
+    public static bool IsFatal(string reason) => reason switch
+    {
+        "OUTDATED_VERSION" or "VERSION_REQUIRED" => true,
+        "APP_NOT_FOUND" or "INVALID_APP" or "APP_DISABLED" => true,
+        "KEY_PAUSED" or "KEY_INACTIVE" or "KEY_BANNED" or "KEY_EXPIRED" => true,
+        "KEY_DELETED" or "KEY_NOW_INVALID" or "INVALID_KEY" => true,
+        "SESSION_REVOKED" or "SESSION_INVALID" => true,
+        "DEVICE_BANNED" => true,
+        "INVALID_SERVER_SIGNATURE" => true,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Writes the operator line, and only the operator line. Any reason other
+    /// than a version bump or a deleted application prints nothing at all — it
+    /// belongs in the app window, never in the CMD.
+    /// </summary>
+    public static void Print(string reason)
+    {
+        var banner = ConsoleBanner(reason);
+        if (banner != null)
+        {
+            Console.WriteLine(banner);
+        }
+    }
+}
+
 public sealed class AuthException : Exception
 {
     public string Reason { get; }
@@ -631,9 +729,15 @@ public sealed class AkashAuthClient
                 }
                 catch (Exception ex)
                 {
-                    onFailure(ex is AuthException ae ? ae.Reason : "SCAN_FAILED");
-                    Environment.Exit(1);
-                    break;
+                    var reason = ex is AuthException ae ? ae.Reason : "SCAN_FAILED";
+                    KillSwitch.Print(reason);
+                    onFailure(reason);
+                    // Fatal kill-switch reasons terminate the process; a plain
+                    // network blip only reports and keeps scanning.
+                    if (KillSwitch.IsFatal(reason))
+                    {
+                        Environment.Exit(1);
+                    }
                 }
             }
         }, cts.Token);

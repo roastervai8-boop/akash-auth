@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Ban, Check, Copy, Infinity as InfinityIcon, Loader2, RotateCcw, Trash2, X } from "lucide-react";
+import { Ban, Check, Copy, Infinity as InfinityIcon, Loader2, Pause, Play, RotateCcw, Trash2, X } from "lucide-react";
 import {
   deleteKey,
   resetKeyHwid,
@@ -22,6 +22,8 @@ interface Props {
 
 const STATUS_STYLES: Record<KeyRecord["status"], string> = {
   active: "border-emerald-2/30 bg-emerald-2/12 text-emerald-fg",
+  // Paused: resumable. The EXE shows "paused" and dies on its next heartbeat.
+  paused: "border-sky-2/30 bg-sky-2/12 text-sky-fg",
   inactive: "border-amber-2/30 bg-amber-2/12 text-amber-fg",
   banned: "border-red-2/30 bg-red-2/12 text-red-fg",
 };
@@ -191,6 +193,25 @@ export function KeysTable({ records, onChanged, compact = false }: Props) {
                           className="rounded-lg p-1.5 text-ink-3 transition hover:bg-emerald-2/12 hover:text-emerald-fg disabled:opacity-25"
                         >
                           <Check className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleStatus(key, key.status === "paused" ? "active" : "paused")
+                          }
+                          title={key.status === "paused" ? "Resume (unpause)" : "Pause (resumable)"}
+                          className={cn(
+                            "rounded-lg p-1.5 transition",
+                            key.status === "paused"
+                              ? "bg-sky-2/15 text-sky-fg hover:bg-sky-2/25"
+                              : "text-ink-3 hover:bg-sky-2/12 hover:text-sky-fg",
+                          )}
+                        >
+                          {key.status === "paused" ? (
+                            <Play className="h-4 w-4" />
+                          ) : (
+                            <Pause className="h-4 w-4" />
+                          )}
                         </button>
                         <button
                           type="button"

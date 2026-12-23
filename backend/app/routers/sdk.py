@@ -72,6 +72,7 @@ def _score_key_probe(app_id: str, reason: str) -> None:
 REASON_DESCRIPTIONS = {
     "OK": "Operation succeeded.",
     "INVALID_APP": "APP_ID does not exist.",
+    "APP_NOT_FOUND": "The application was deleted.",
     "APP_DISABLED": "The application was disabled by the administrator.",
     "APP_SECRET_INVALID": "APP_SECRET does not match APP_ID. Send it only from trusted server code.",
     "VERSION_REQUIRED": "app_version is required because version enforcement is enabled.",
@@ -79,6 +80,8 @@ REASON_DESCRIPTIONS = {
     "INVALID_KEY": "Key does not exist.",
     "KEY_APP_MISMATCH": "The key belongs to a different application.",
     "KEY_INACTIVE": "The key is inactive.",
+    "KEY_PAUSED": "The key is paused by the administrator. The app must show paused and stop.",
+    "KEY_DELETED": "The key no longer exists.",
     "KEY_BANNED": "The key was banned.",
     "KEY_EXPIRED": "The key has expired.",
     "DEVICE_LIMIT_REACHED": "The key already has the maximum number of bound devices.",
@@ -231,7 +234,9 @@ async def verify_app(
 ) -> AppVerifyResponse:
     app = await find_application(db, payload.app_id)
     if app is None:
-        return _app_verify_response(payload, valid=False, reason="INVALID_APP")
+        # The admin deleted the application: the EXE must show "application
+        # deleted" and never reach its login page.
+        return _app_verify_response(payload, valid=False, reason="APP_NOT_FOUND")
     if not app.is_active:
         return _app_verify_response(
             payload,

@@ -543,7 +543,7 @@ class DeviceValidateResponse(BaseModel):
 
 
 class KeyStatusUpdate(BaseModel):
-    status: Literal["active", "inactive", "banned"] | None = None
+    status: Literal["active", "paused", "inactive", "banned"] | None = None
     device_limit: int | None = Field(default=None, ge=0, le=10000)
 
 

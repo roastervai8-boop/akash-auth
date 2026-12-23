@@ -333,6 +333,34 @@ async def update_application(
         }
         app.heartbeat_interval_sec = payload.heartbeat_interval_sec
 
+    # A version bump (or disabling the app, or turning old-version grace off)
+    # is the kill-switch: every live session for this app is revoked right now,
+    # so no EXE keeps running on a build the admin just retired. The client's
+    # next heartbeat gets OUTDATED_VERSION / APP_DISABLED and must close.
+    # A version bump only kills live sessions when the app is in hard-kill
+    # mode (enforce_version on, old_version_allowed off). With grace enabled
+    # the running EXEs are allowed to survive the bump.
+    hard_kill = app.enforce_version and not app.old_version_allowed
+    kill_reason = (
+        ("version" in changes and hard_kill)
+        or changes.get("is_active", {}).get("to") is False
+        or (changes.get("old_version_allowed", {}).get("to") is False and app.enforce_version)
+        or (changes.get("enforce_version", {}).get("to") is True and not app.old_version_allowed)
+    )
+    revoked_sessions = 0
+    if kill_reason:
+        result = await db.execute(
+            select(Session).where(
+                Session.application_id == app.id,
+                Session.status == SessionStatus.active,
+            )
+        )
+        for session in result.scalars().all():
+            session.status = SessionStatus.revoked
+            revoked_sessions += 1
+        if revoked_sessions:
+            changes["revoked_sessions"] = revoked_sessions
+
     await log_audit(
         db,
         action="application.update",

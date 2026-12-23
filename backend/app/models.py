@@ -23,7 +23,13 @@ from app.db import Base
 
 class KeyStatus(StrEnum):
     active = "active"
+    # Paused: the key is not deleted and not banned. The EXE is refused with
+    # KEY_PAUSED (the client shows "paused"), and every live session dies on
+    # its next heartbeat. Resuming flips it back to active.
+    paused = "paused"
+    # Inactive: permanently retired by the admin, refused with KEY_INACTIVE.
     inactive = "inactive"
+    # Banned: blacklisted after abuse, refused with KEY_BANNED.
     banned = "banned"
 
 

@@ -241,7 +241,9 @@ async def validate_license(
 ) -> LicenseValidation:
     app = await find_application(db, app_id)
     if app is None:
-        return LicenseValidation(None, None, "INVALID_APP")
+        # The whole application row is gone: the admin deleted it, so the EXE
+        # must say "application deleted" and refuse to run at all.
+        return LicenseValidation(None, None, "APP_NOT_FOUND")
     if not app.is_active:
         return LicenseValidation(None, app, "APP_DISABLED")
     if app_secret is not None:
@@ -263,6 +265,8 @@ async def validate_license(
         return LicenseValidation(key, app, "KEY_BANNED")
     if key.status == KeyStatus.inactive:
         return LicenseValidation(key, app, "KEY_INACTIVE")
+    if key.status == KeyStatus.paused:
+        return LicenseValidation(key, app, "KEY_PAUSED")
     if is_expired(key.expires_at):
         return LicenseValidation(key, app, "KEY_EXPIRED")
 
@@ -347,19 +351,11 @@ async def validate_session(
 
     app = await db.get(Application, session.application_id)
     if app is None:
-        return SessionValidation(session, None, None, "INVALID_APP")
+        return SessionValidation(session, None, None, "APP_NOT_FOUND")
     if app_id is not None and app.app_id != app_id and str(app.id) != app_id:
         return SessionValidation(session, app, None, "KEY_APP_MISMATCH")
     if not app.is_active:
         return SessionValidation(session, app, None, "APP_DISABLED")
-
-    if session.status == SessionStatus.revoked:
-        return SessionValidation(session, app, None, "SESSION_REVOKED")
-    if session.status == SessionStatus.expired or is_expired(session.expires_at):
-        session.status = SessionStatus.expired
-        if commit:
-            await db.commit()
-        return SessionValidation(session, app, None, "SESSION_EXPIRED")
 
     if device_id is not None and session.device_id != device_id:
         return SessionValidation(session, app, None, "DEVICE_MISMATCH")
@@ -377,11 +373,28 @@ async def validate_session(
         if not version_grace_allows(app, session):
             return SessionValidation(session, app, None, "OUTDATED_VERSION")
 
+    # Version answers first: a running EXE on a retired build must hear
+    # OUTDATED_VERSION ("new version updated"), never SESSION_REVOKED - the
+    # version bump itself revokes the session, so checking revocation first
+    # would hide the real kill-switch reason.
+    if session.status == SessionStatus.revoked:
+        return SessionValidation(session, app, None, "SESSION_REVOKED")
+    if session.status == SessionStatus.expired or is_expired(session.expires_at):
+        session.status = SessionStatus.expired
+        if commit:
+            await db.commit()
+        return SessionValidation(session, app, None, "SESSION_EXPIRED")
+
     key = await db.get(LicenseKey, session.license_key_id)
     if key is None:
+        # The key row is gone (deleted): the EXE must not keep running.
         return SessionValidation(session, app, None, "KEY_NOW_INVALID")
     if key.status == KeyStatus.banned:
         return SessionValidation(session, app, key, "KEY_BANNED")
+    if key.status == KeyStatus.paused:
+        return SessionValidation(session, app, key, "KEY_PAUSED")
+    if key.status == KeyStatus.inactive:
+        return SessionValidation(session, app, key, "KEY_INACTIVE")
     if key.status != KeyStatus.active:
         return SessionValidation(session, app, key, "KEY_NOW_INVALID")
     if is_expired(key.expires_at):
