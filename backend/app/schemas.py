@@ -150,6 +150,12 @@ class CredentialsOut(BaseModel):
     version: str
     enforce_version: bool
     heartbeat_interval_sec: int
+    # Kill-switch notice policy: a version bump is a hard block when the app
+    # enforces the version and grants no grace to older builds.
+    old_version_allowed: bool = False
+    hard_kill_on_version_bump: bool = True
+    cmd_window_seconds: int = 4
+    cmd_window_text: str = ""
 
 
 class AppVariableUpsert(BaseModel):

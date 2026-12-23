@@ -1,20 +1,20 @@
 ﻿{
-    "generated_at":  "2026-12-23T11:08:56.3722447Z",
+    "generated_at":  "2026-12-23T11:42:30.1177297Z",
     "github":  {
-                   "version":  "2.17.20",
-                   "deployed_at":  "2026-12-23T10:46:58Z",
-                   "sha":  "a0237da",
-                   "message":  "auto: v2.17.20"
+                   "version":  "2.17.21",
+                   "deployed_at":  "2026-12-23T11:09:53Z",
+                   "sha":  "70c1176",
+                   "message":  "auto: v2.17.21"
                },
     "netlify":  {
-                    "version":  "2.17.21",
-                    "deployed_at":  "2026-12-23T10:46:59.683Z",
-                    "deploy_id":  "6b2ba69e1d0ed9f4d376ba16"
+                    "version":  "2.17.22",
+                    "deployed_at":  "2026-12-23T11:09:54.937Z",
+                    "deploy_id":  "6b2babfee5da8ebf793786b8"
                 },
     "render":  {
                    "version":  "2.17.21",
-                   "deployed_at":  "2026-12-23T11:08:56.3722447Z",
-                   "online":  false,
+                   "deployed_at":  "2026-12-23T11:42:30.1177297Z",
+                   "online":  true,
                    "url":  "https://akash-auth-api.onrender.com"
                }
 }

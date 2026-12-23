@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -107,6 +108,83 @@ public static class KillSwitch
         if (banner != null)
         {
             Console.WriteLine(banner);
+        }
+    }
+
+    /// <summary>Seconds the CMD notice window stays open before closing itself.</summary>
+    public const int CmdHoldSeconds = 4;
+
+    /// <summary>Title and body text of the CMD notice window.</summary>
+    public const string CmdWindowTitle = "AKASH AUTH";
+    public const string CmdHeadline = "AKASH AUTH  -  PANEL UPDATE";
+    public const string CmdStatusLine = "Panel is updating, please wait...";
+    public const string CmdCloseLine = "Auto-close in progress, this window closes by itself";
+
+    /// <summary>Strips anything cmd.exe could reinterpret out of a version string.</summary>
+    public static string SafeText(string value, string fallback = "-")
+    {
+        if (string.IsNullOrEmpty(value)) return fallback;
+        var kept = new string(value.Where(c => char.IsLetterOrDigit(c) || "._-:/+ ".Contains(c)).ToArray()).Trim();
+        if (kept.Length > 64) kept = kept.Substring(0, 64);
+        return kept.Length == 0 ? fallback : kept;
+    }
+
+    /// <summary>
+    /// The cmd.exe body for the operator notice, or null when this reason is
+    /// window-only. Only the two banner lines ever headline the window.
+    /// </summary>
+    public static string CmdScript(string reason, string localVersion, string serverVersion)
+    {
+        var banner = ConsoleBanner(reason);
+        if (banner == null) return null;
+        var hold = CmdHoldSeconds.ToString();
+        var parts = new List<string>
+        {
+            $"title {CmdWindowTitle}",
+            "color 0E",
+            "echo.",
+            $"echo   {CmdHeadline}",
+            $"echo   {banner}",
+            "echo.",
+            $"echo   Current Version : {SafeText(localVersion)}",
+            $"echo   Server Version  : {SafeText(serverVersion, SafeText(localVersion))}",
+            "echo.",
+            $"echo   {CmdStatusLine}",
+            $"echo   {CmdCloseLine} ({hold}s)",
+            "echo.",
+            $"timeout /t {hold} /nobreak >nul",
+            "exit",
+        };
+        return string.Join(" & ", parts);
+    }
+
+    /// <summary>
+    /// Opens the notice in its own CMD window and returns at once. cmd.exe runs
+    /// as a detached child, so the refused EXE can exit immediately while the
+    /// notice counts down and closes itself. Nothing opens for a window-only
+    /// reason; set AKASH_CMD_POPUP=0 to keep automated runs off the desktop.
+    /// </summary>
+    public static void ShowCmd(string reason, string localVersion, string serverVersion = "")
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var script = CmdScript(reason, localVersion, serverVersion);
+        if (script == null) return;
+        var off = Environment.GetEnvironmentVariable("AKASH_CMD_POPUP");
+        if (off == "0" || string.Equals(off, "off", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(off, "false", StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = "/c \"" + script + "\"",
+                UseShellExecute = false,
+                CreateNoWindow = false,
+            });
+        }
+        catch
+        {
+            // The refusal already happened; the notice is only courtesy.
         }
     }
 }
@@ -483,6 +561,13 @@ public sealed class AkashAuthClient
         AntiCrack.SealAssembly();
     }
 
+    /// <summary>
+    /// Version the server currently requires, captured from the last
+    /// /api/sdk/apps/verify. The CMD notice window prints it next to the
+    /// version this build was compiled with.
+    /// </summary>
+    public string RequiredVersion { get; private set; } = "";
+
     private Dictionary<string, object?> Credentials()
     {
         var values = new Dictionary<string, object?> { ["app_id"] = _appId };
@@ -560,6 +645,7 @@ public sealed class AkashAuthClient
         payload["app_version"] = _appVersion;
         payload["client_nonce"] = nonce;
         var res = await PostAsync<VerifyResponse>("/api/sdk/apps/verify", payload).ConfigureAwait(false);
+        RequiredVersion = res.RequiredVersion ?? res.Version ?? "";
         RequireSignedDecision(
             DecisionSubjectApp, "", nonce, res.Valid, res.Reason,
             res.ServerTime, res.Nonce, res.Signature);

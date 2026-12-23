@@ -34,6 +34,69 @@ PROTECTED_MARKER = "AKASH_PAGE_BUILDER_V1"
 # Signatures expire fast: a pack is only useful while the admin works.
 PACK_TTL_SEC = 600
 
+# ---------------------------------------------------------------------------
+# CMD notice window
+# ---------------------------------------------------------------------------
+#
+# A bumped version means the installed EXE is stale, so it must not run. dying
+# silently is worse: the operator wants a CMD window that opens on the spot,
+# prints the reason, holds for CMD_HOLD_SECONDS and then closes itself.
+#
+# The window is a separate cmd.exe child, so the refused EXE still exits at once
+# and the notice finishes its countdown without keeping anything alive. It only
+# ever headlines with the two banner lines the console is already allowed to
+# carry - no other rejection reason may reach a CMD window.
+
+CMD_HOLD_SECONDS = 4
+CMD_WINDOW_TITLE = "AKASH AUTH"
+CMD_HEADLINE = "AKASH AUTH  -  PANEL UPDATE"
+CMD_STATUS_LINE = "Panel is updating, please wait..."
+CMD_CLOSE_LINE = "Auto-close in progress, this window closes by itself"
+
+# The only two headlines the notice window may show. Same two lines as
+# _CMD_BANNERS below, duplicated here so the panel can render a preview without
+# importing the generated snippet.
+CMD_BANNERS: dict[str, str] = {
+    "OUTDATED_VERSION": "new version updated",
+    "VERSION_REQUIRED": "new version updated",
+    "APP_NOT_FOUND": "application deleted",
+    "INVALID_APP": "application deleted",
+}
+
+
+def cmd_banner(reason: str) -> str | None:
+    """The notice headline this reason earns, or None when it is window-only."""
+    return CMD_BANNERS.get(reason)
+
+
+def safe_cmd_text(value: object, fallback: str = "-") -> str:
+    """Strip everything cmd.exe could reinterpret out of a version string."""
+    kept = "".join(ch for ch in str(value) if ch.isalnum() or ch in "._-:/+ ")
+    return kept.strip()[:64] or fallback
+
+
+def cmd_notice_lines(banner: str, local_version: str, server_version: str) -> list[str]:
+    """The lines the CMD notice window prints, in order (blank lines included)."""
+    return [
+        "",
+        f"  {CMD_HEADLINE}",
+        f"  {banner}",
+        "",
+        f"  Current Version : {safe_cmd_text(local_version)}",
+        f"  Server Version  : {safe_cmd_text(server_version, local_version)}",
+        "",
+        f"  {CMD_STATUS_LINE}",
+        f"  {CMD_CLOSE_LINE} ({CMD_HOLD_SECONDS}s)",
+        "",
+    ]
+
+
+def cmd_notice_preview(local_version: str, server_version: str | None = None) -> str:
+    """Panel-facing preview of the version-bump notice window."""
+    banner = CMD_BANNERS["OUTDATED_VERSION"]
+    server = local_version if server_version is None else server_version
+    return "\n".join(cmd_notice_lines(banner, local_version, server)).strip()
+
 
 @dataclass(frozen=True)
 class Target:
@@ -177,9 +240,12 @@ def _snippets_cpp(api_url: str, app_id: str, version: str, pub_key: str) -> list
 
 #include <windows.h>
 
+#include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace akash_gate {{
 
@@ -236,6 +302,91 @@ inline void print_cmd(const std::string& reason) {{
     }}
 }}
 
+// --- CMD notice window -----------------------------------------------------
+// A stale build must not run, and it must say why. The gate opens a real CMD
+// window that prints the operator line plus both version numbers, holds for
+// cmd_hold_seconds, then closes itself. It is a detached child process, so the
+// refused EXE exits immediately while the notice finishes its countdown.
+inline constexpr int cmd_hold_seconds = {CMD_HOLD_SECONDS};
+inline constexpr const char* app_version_value = "{version}";
+
+// Version reported by /api/sdk/apps/verify, kept for the notice window.
+inline std::string& server_version_ref() {{
+    static std::string value;
+    return value;
+}}
+
+inline const std::string& server_version() {{ return server_version_ref(); }}
+
+// Strips anything cmd.exe could reinterpret out of a version string.
+inline std::string safe_text(const std::string& value) {{
+    std::string out;
+    for (char ch : value) {{
+        if (std::isalnum(static_cast<unsigned char>(ch)) || ch == '.' || ch == '-' ||
+            ch == '_' || ch == ':' || ch == '/' || ch == '+' || ch == ' ') {{
+            out.push_back(ch);
+        }}
+    }}
+    if (out.size() > 64) out.resize(64);
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out.empty() ? std::string("-") : out;
+}}
+
+// Pulls any string field out of a decision body.
+inline std::string field_of(const std::string& body, const std::string& key) {{
+    const std::string needle = "\\"" + key + "\\":\\"";
+    const size_t at = body.find(needle);
+    if (at == std::string::npos) return std::string();
+    const size_t start = at + needle.size();
+    const size_t end = body.find('\\"', start);
+    return end == std::string::npos ? std::string() : body.substr(start, end - start);
+}}
+
+// The cmd.exe body for the notice, or empty when the reason is window-only.
+// Only the two banner lines may headline the window - never a pause, a ban or
+// any other reason.
+inline std::string cmd_script(const std::string& reason, const std::string& server) {{
+    const std::string banner = cmd_line(reason);
+    if (banner.empty()) return std::string();
+    const std::string hold = std::to_string(cmd_hold_seconds);
+    std::string body = "title {CMD_WINDOW_TITLE}";
+    body += " & color 0E";
+    body += " & echo.";
+    body += " & echo   {CMD_HEADLINE}";
+    body += " & echo   " + banner;
+    body += " & echo.";
+    body += " & echo   Current Version : " + safe_text(app_version_value);
+    body += " & echo   Server Version  : " + safe_text(server);
+    body += " & echo.";
+    body += " & echo   {CMD_STATUS_LINE}";
+    body += " & echo   {CMD_CLOSE_LINE} (" + hold + "s)";
+    body += " & echo.";
+    body += " & timeout /t " + hold + " /nobreak >nul";
+    body += " & exit";
+    return body;
+}}
+
+// Opens the notice in its own console and returns without waiting for it.
+inline void show_cmd(const std::string& reason) {{
+    const std::string body = cmd_script(reason, server_version());
+    if (body.empty()) return;
+    if (const char* off = std::getenv("AKASH_CMD_POPUP")) {{
+        const std::string value(off);
+        if (value == "0" || value == "off" || value == "false") return;
+    }}
+    std::string line = std::string("cmd.exe /c \\"" + std::string(body) + "\\"");
+    std::vector<char> argv(line.begin(), line.end());
+    argv.push_back('\\0');
+    STARTUPINFOA si{{}};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{{}};
+    if (CreateProcessA(nullptr, argv.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE,
+                       nullptr, nullptr, &si, &pi)) {{
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }}
+}}
+
 // Fatal reasons close the app now; transient ones only report.
 inline bool fatal(const std::string& reason) {{
     return reason == "OUTDATED_VERSION" || reason == "VERSION_REQUIRED" ||
@@ -278,6 +429,9 @@ inline GateResult unlock(const std::string& license_key,
     // 1. Verify the server itself (fake local servers are rejected here).
     try {{
         const std::string app_probe = auth.verifyApplication();
+        // Keep the required version so the notice window can show both sides.
+        const std::string required = field_of(app_probe, "required_version");
+        server_version_ref() = required.empty() ? field_of(app_probe, "version") : required;
         if (app_probe.find("\\"valid\\":true") == std::string::npos) {{
             out.reason = reason_of(app_probe, "APP_REJECTED");
             return out;
@@ -314,6 +468,7 @@ inline GateResult unlock(const std::string& license_key,
         const std::string text = describe(reason);
         if (fatal(reason)) {{
             print_cmd(reason);
+            show_cmd(reason);
             MessageBoxA(nullptr, text.c_str(), "AKASH AUTH", MB_ICONERROR);
             ExitProcess(1);
         }}
@@ -355,8 +510,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {{
 
     if (!gate.ok) {{
         // Single choke point for the CMD: prints "application deleted" when the
-        // application row is gone, stays silent for every other reason.
+        // application row is gone, stays silent for every other reason, and
+        // opens the self-closing notice window for the two banner cases.
         akash_gate::print_cmd(gate.reason);
+        akash_gate::show_cmd(gate.reason);
         MessageBoxA(nullptr, akash_gate::describe(gate.reason).c_str(),
                     "AKASH AUTH", MB_ICONERROR);
         return 1;   // the main page never opens
@@ -397,6 +554,12 @@ public static class AkashMainGate
 {{
     public sealed record GateResult(bool Ok, string Reason, string SessionToken, string SecretConfig);
 
+    /// <summary>Version baked into this build.</summary>
+    public const string AppVersion = "{version}";
+
+    /// <summary>Version the server currently requires (CMD notice text).</summary>
+    public static string ServerVersion {{ get; private set; }} = AppVersion;
+
     // Call this from MainForm.Load BEFORE any panel is shown.
     public static async Task<GateResult> UnlockAsync(
         string licenseKey, string username, string hardwareId)
@@ -404,7 +567,7 @@ public static class AkashMainGate
         var client = new AkashAuthClient(
             apiUrl: "{api_url}",
             appId: "{app_id}",
-            appVersion: "{version}",
+            appVersion: AppVersion,
             signingPublicKeyHex: "{pub_key}"
         );
 
@@ -414,9 +577,12 @@ public static class AkashMainGate
         try
         {{
             await client.VerifyApplicationAsync();
+            RememberServerVersion(client);
         }}
         catch (AuthException ex)
         {{
+            // The notice window shows both sides of the version gap.
+            RememberServerVersion(client);
             return new GateResult(false, ex.Reason, "", "");
         }}
 
@@ -439,6 +605,7 @@ public static class AkashMainGate
         using var scanner = client.StartMainPageScanner(session, reason =>
         {{
             KillSwitch.Print(reason);   // CMD: only the two operator lines
+            KillSwitch.ShowCmd(reason, AppVersion, ServerVersion);
             MessageBox.Show(KillSwitch.Describe(reason), "AKASH AUTH");
             Environment.Exit(1);
         }});
@@ -448,6 +615,13 @@ public static class AkashMainGate
             : "";
 
         return new GateResult(true, "OK", session.SessionToken, secretConfig);
+    }}
+
+    // Keeps the required version for the self-closing CMD notice window.
+    private static void RememberServerVersion(AkashAuthClient client)
+    {{
+        if (!string.IsNullOrEmpty(client.RequiredVersion))
+            ServerVersion = client.RequiredVersion;
     }}
 }}"""
 
@@ -477,8 +651,10 @@ public partial class MainForm : Form
         if (!gate.Ok)
         {{
             // CMD gets the operator line only for a version bump or a deleted
-            // application; the window carries the real reason text.
+            // application; the window carries the real reason text, and the
+            // notice window opens for four seconds and closes itself.
             KillSwitch.Print(gate.Reason);
+            KillSwitch.ShowCmd(gate.Reason, AkashMainGate.AppVersion, AkashMainGate.ServerVersion);
             MessageBox.Show(KillSwitch.Describe(gate.Reason), "AKASH AUTH");
             Environment.Exit(1);
             return;
@@ -512,6 +688,7 @@ def _snippets_python(api_url: str, app_id: str, version: str, pub_key: str) -> l
     gate = f'''# {PROTECTED_MARKER} - AKASH AUTH main-page gate (Python 3.11+)
 # Requires akash_auth_client.py from sdk-examples/python/.
 import os
+import subprocess
 import sys
 
 from akash_auth_client import AkashAuthClient, AkashAuthError
@@ -569,10 +746,85 @@ def print_cmd(reason: str) -> None:
         print(banner, flush=True)
 
 
+# --- CMD notice window -----------------------------------------------------
+# A stale build must not run, and it must say why. The gate opens a real CMD
+# window with the operator line plus both version numbers, holds it for
+# CMD_HOLD_SECONDS and closes it. cmd.exe is a detached child, so the refused
+# process still dies on the spot while the notice finishes its countdown.
+CMD_HOLD_SECONDS = {CMD_HOLD_SECONDS}
+CMD_WINDOW_TITLE = "{CMD_WINDOW_TITLE}"
+CMD_HEADLINE = "{CMD_HEADLINE}"
+CMD_STATUS_LINE = "{CMD_STATUS_LINE}"
+CMD_CLOSE_LINE = "{CMD_CLOSE_LINE}"
+LOCAL_APP_VERSION = "{version}"
+
+# required_version from /api/sdk/apps/verify, kept for the notice window.
+_GATE_STATE = {{"server_version": ""}}
+
+
+def safe_text(value: object, fallback: str = "-") -> str:
+    """Strip anything cmd.exe could reinterpret out of a version string."""
+    kept = "".join(ch for ch in str(value) if ch.isalnum() or ch in "._-:/+ ")
+    return kept.strip()[:64] or fallback
+
+
+def cmd_script(reason: str, server_version: str = "") -> str | None:
+    """The cmd.exe body for the notice, or None when the reason is window-only.
+
+    Only the two banner lines may headline the window. A pause, a ban or any
+    other reason keeps the CMD closed and stays inside the app window.
+    """
+    banner = cmd_line(reason)
+    if banner is None:
+        return None
+    server = server_version or _GATE_STATE.get("server_version") or LOCAL_APP_VERSION
+    parts = [
+        f"title {CMD_WINDOW_TITLE}",
+        "color 0E",
+        "echo.",
+        f"echo   {CMD_HEADLINE}",
+        f"echo   {banner}",
+        "echo.",
+        f"echo   Current Version : {{safe_text(LOCAL_APP_VERSION)}}",
+        f"echo   Server Version  : {{safe_text(server)}}",
+        "echo.",
+        f"echo   {CMD_STATUS_LINE}",
+        f"echo   {CMD_CLOSE_LINE} ({{CMD_HOLD_SECONDS}}s)",
+        "echo.",
+        f"timeout /t {CMD_HOLD_SECONDS} /nobreak >nul",
+        "exit",
+    ]
+    return " & ".join(parts)
+
+
+def show_cmd(reason: str, server_version: str = "") -> None:
+    """Open the notice window and return at once; it closes itself."""
+    script = cmd_script(reason, server_version)
+    if script is None or sys.platform != "win32":
+        return
+    if os.environ.get("AKASH_CMD_POPUP", "").strip().lower() in {{"0", "off", "false"}}:
+        return  # headless runs (CI, selftest) never touch the desktop
+    try:
+        subprocess.Popen(
+            ["cmd.exe", "/c", script],
+            creationflags=subprocess.CREATE_NEW_CONSOLE,
+        )
+    except OSError:
+        pass  # the launch is already refused - the notice is only courtesy
+
+
+def remember_server_version(probe: dict) -> None:
+    """Keep the version the server requires so the notice can show both sides."""
+    value = str(probe.get("required_version") or probe.get("version") or "")
+    if value:
+        _GATE_STATE["server_version"] = value
+
+
 def _kill_switch(reason: str) -> None:
     """Close the EXE. The scanner runs in a worker thread, where sys.exit() only
     stops that thread - the process itself must die, so this is a hard exit."""
     print_cmd(reason)
+    show_cmd(reason)
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(1)
@@ -591,10 +843,12 @@ def unlock_main_page(license_key: str, username: str, device_id: str) -> dict:
     #    application prints "application deleted" before the window exists.
     try:
         probe = client.verify_application()
+        remember_server_version(probe)
         if not probe.get("valid"):
             raise AkashAuthError(str(probe.get("reason", "APP_REJECTED")), 403)
     except AkashAuthError as exc:
         print_cmd(exc.reason)
+        show_cmd(exc.reason)
         raise
 
     # 2. Real user login; the SDK verifies the Ed25519 signature.
@@ -605,6 +859,7 @@ def unlock_main_page(license_key: str, username: str, device_id: str) -> dict:
     except AkashAuthError as exc:
         # A version bump refuses the old build before any window is shown.
         print_cmd(exc.reason)
+        show_cmd(exc.reason)
         raise
 
     # 3. Continuous main-page scan: ban / version change ends the process.
@@ -1159,6 +1414,12 @@ real trust anchor.
      "new version updated" (OUTDATED_VERSION / VERSION_REQUIRED) and
      "application deleted" (APP_NOT_FOUND / INVALID_APP). Every other reason is
      rendered inside the app window only - never echoed to the console.
+   - For those same two reasons, also open a real CMD window: it prints the
+     banner, the version this build was compiled with and the version the server
+     requires, states that the panel is updating, and closes itself after
+     {CMD_HOLD_SECONDS} seconds ("timeout /t {CMD_HOLD_SECONDS} /nobreak"). Launch it
+     as a detached cmd.exe child with a new console so the refused EXE still
+     exits on the spot. No other reason may ever open a CMD window.
    - Do not leave TODOs, placeholders or dead code.
 
 ## 4. The integration files
@@ -1183,6 +1444,7 @@ shown. SDK source: {tgt.sdk_file}.
 - [ ] Version change on the website closes the running app
 - [ ] Banned or expired key closes the app with a clear message
 - [ ] Console output is limited to "new version updated" / "application deleted"
+- [ ] A refused build opens the {CMD_HOLD_SECONDS}-second CMD notice and closes itself
 - [ ] No secret or token is written to logs or the interface
 - [ ] The project builds and runs cleanly
 """

@@ -14,10 +14,12 @@ from app.config import settings
 from app.db import get_db
 from app.deps import require_admin
 from app.page_builder import (
+    CMD_HOLD_SECONDS,
     body_digest,
     build_pack_message,
     build_prompt,
     build_snippets,
+    cmd_notice_preview,
     get_target,
     new_nonce,
     pack_expiry,
@@ -403,6 +405,13 @@ async def get_credentials(
         version=app.version,
         enforce_version=app.enforce_version,
         heartbeat_interval_sec=app.heartbeat_interval_sec,
+        # The EXE refuses to run on a version bump only when the build is
+        # enforced AND no grace is granted; the notice window is what the
+        # refused client shows the user before it dies.
+        old_version_allowed=app.old_version_allowed,
+        hard_kill_on_version_bump=app.enforce_version and not app.old_version_allowed,
+        cmd_window_seconds=CMD_HOLD_SECONDS,
+        cmd_window_text=cmd_notice_preview("<installed build>", app.version),
     )
 
 
