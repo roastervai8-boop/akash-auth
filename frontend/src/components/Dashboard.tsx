@@ -26,6 +26,7 @@ import { ResellersOverview } from "@/components/ResellersOverview";
 import { SdkQuickstartPanel } from "@/components/SdkQuickstartPanel";
 import { AuditLogsPanel } from "@/components/AuditLogsPanel";
 import { ActivityPanel } from "@/components/ActivityPanel";
+import { DeployStatusPanel } from "@/components/DeployStatusPanel";
 import { CountUp } from "@/components/CountUp";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { SITE_VERSION_LABEL } from "@/lib/site-version";

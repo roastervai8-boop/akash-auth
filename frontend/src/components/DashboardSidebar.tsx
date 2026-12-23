@@ -10,6 +10,7 @@ import {
   LogIn,
   LogOut,
   Monitor,
+  Rocket,
   ShieldCheck,
   Users,
   X,
@@ -28,7 +29,8 @@ export type SidebarTab =
   | "sdk"
   | "runs"
   | "logins"
-  | "audit";
+  | "audit"
+  | "deploy";
 
 export interface SidebarGroup {
   label: string;
@@ -48,6 +50,7 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
       { id: "keys", label: "License Keys", icon: KeyRound },
       { id: "runs", label: "Run Details", icon: Monitor },
       { id: "logins", label: "Login Details", icon: LogIn },
+      { id: "deploy", label: "Deploy Status", icon: Rocket },
       { id: "audit", label: "Audit Logs", icon: History },
     ],
   },

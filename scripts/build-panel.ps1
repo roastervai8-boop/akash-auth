@@ -54,6 +54,84 @@ $prev = Read-Version
 if ($SkipBump) { $version = $prev } else { $version = Bump-Version }
 Write-Host "build-panel: v$prev -> v$version  (API $apiUrl)"
 
+# --- deploy status ---------------------------------------------------------
+# Bake the version + last-deploy timestamp of all three services into the
+# panel, so the dashboard can show "GitHub / Netlify / Render" without any
+# login, extra API call, or database table. Sources:
+#   GitHub  -> last commit on the branch (REST API, token from deploy.env)
+#   Netlify -> last published deploy (REST API, token from deploy.env)
+#   Render  -> /api/health version + the deploy time from this run
+function Get-DeployStatus {
+  param([string]$Ver, [string]$Api)
+  $dCfg = @{}
+  $dPath = Join-Path $Root "scripts\deploy.env"
+  if (Test-Path $dPath) {
+    foreach ($line in Get-Content $dPath) {
+      $t = $line.Trim()
+      if ($t -eq "" -or $t.StartsWith("#")) { continue }
+      $i = $t.IndexOf("=")
+      if ($i -lt 1) { continue }
+      $dCfg[$t.Substring(0, $i).Trim()] = $t.Substring($i + 1).Trim().Trim('"').Trim("'")
+    }
+  }
+  $nowUtc = (Get-Date).ToUniversalTime().ToString("o")
+
+  # GitHub
+  $ghVer = $null; $ghAt = $null; $ghSha = $null; $ghMsg = $null
+  try {
+    $ghHeaders = @{ "User-Agent" = "akash-auth-build"; Accept = "application/vnd.github+json" }
+    if ($dCfg["GITHUB_TOKEN"]) { $ghHeaders["Authorization"] = "Bearer $($dCfg['GITHUB_TOKEN'])" }
+    $owner = if ($dCfg["GITHUB_OWNER"]) { $dCfg["GITHUB_OWNER"] } else { "roastervai8-boop" }
+    $repo = if ($dCfg["GITHUB_REPO"]) { $dCfg["GITHUB_REPO"] } else { "akash-auth" }
+    $branch = if ($dCfg["GITHUB_BRANCH"]) { $dCfg["GITHUB_BRANCH"] } else { "main" }
+    $c = Invoke-RestMethod "https://api.github.com/repos/$owner/$repo/commits/$branch" -Headers $ghHeaders -TimeoutSec 30
+    $ghAt = $c.commit.committer.date
+    $ghSha = $c.sha.Substring(0, 7)
+    $ghMsg = ($c.commit.message -split "`n")[0]
+    $m = [regex]::Match($ghMsg, 'v?(\d+\.\d+\.\d+)')
+    if ($m.Success) { $ghVer = $m.Groups[1].Value }
+  } catch { Write-Host "   !! github status: $($_.Exception.Message)" }
+
+  # Netlify
+  $nfVer = $null; $nfAt = $null; $nfId = $null
+  try {
+    $siteId = $dCfg["NETLIFY_SITE_ID"]
+    if ($siteId -and $dCfg["NETLIFY_AUTH_TOKEN"]) {
+      $nfHeaders = @{ Authorization = "Bearer $($dCfg['NETLIFY_AUTH_TOKEN'])" }
+      $deploys = Invoke-RestMethod "https://api.netlify.com/api/v1/sites/$siteId/deploys?per_page=1" -Headers $nfHeaders -TimeoutSec 30
+      if ($deploys -and $deploys.Count -gt 0) {
+        $nfId = $deploys[0].id
+        $nfAt = if ($deploys[0].published_at) { $deploys[0].published_at } else { $deploys[0].created_at }
+      }
+    }
+  } catch { Write-Host "   !! netlify status: $($_.Exception.Message)" }
+
+  # Render (live API version + reachability)
+  $rnVer = $null; $rnOk = $false
+  try {
+    $h = Invoke-RestMethod "$Api/api/health" -TimeoutSec 20
+    $rnVer = "$($h.version)"
+    $rnOk = $true
+  } catch { }
+
+  # Netlify serves the build we just produced, so its version is $Ver.
+  if (-not $nfVer) { $nfVer = $Ver }
+  if (-not $ghVer) { $ghVer = $Ver }
+  if (-not $rnVer) { $rnVer = $Ver }
+
+  return [ordered]@{
+    generated_at = $nowUtc
+    github  = [ordered]@{ version = $ghVer; deployed_at = $ghAt;  sha = $ghSha; message = $ghMsg }
+    netlify = [ordered]@{ version = $nfVer; deployed_at = $nfAt;  deploy_id = $nfId }
+    render  = [ordered]@{ version = $rnVer; deployed_at = $nowUtc; online = $rnOk; url = $Api }
+  }
+}
+
+$statusObj = Get-DeployStatus -Ver $version -Api $apiUrl
+$statusFile = Join-Path $Root "frontend\src\lib\deploy-status.json"
+$statusObj | ConvertTo-Json -Depth 5 | Set-Content $statusFile -Encoding UTF8
+Write-Host "build-panel: deploy status -> github v$($statusObj.github.version) / netlify v$($statusObj.netlify.version) / render v$($statusObj.render.version)"
+
 # --- build -----------------------------------------------------------------
 $env:NEXT_PUBLIC_API_URL        = $apiUrl
 $env:NEXT_PUBLIC_API_SHARE_CODE = $share
