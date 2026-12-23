@@ -42,3 +42,10 @@ services:
         value: https://akash-auth-api.onrender.com
       - key: ALLOWED_ORIGINS
         value: https://akash-auth.netlify.app,https://*.netlify.app
+      # Deploy Status (GET /api/status) reads the live HEAD of this slug. The
+      # repo is public, so no token is used anywhere. Render injects
+      # RENDER_GIT_COMMIT itself, which is what dates the running build.
+      - key: GITHUB_REPO
+        value: roastervai8-boop/akash-auth
+      - key: GITHUB_BRANCH
+        value: main

@@ -51,6 +51,8 @@ _PATH_LIMITS: dict[str, int] = {
     "/api/sdk/apps/verify": 120,
     "/api/sdk/devices/validate": 120,
     "/api/sdk/auth/validate": 180,
+    # Panel polling only; the payload behind it is cached server-side.
+    "/api/status": 30,
 }
 
 _hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)

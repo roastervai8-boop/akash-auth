@@ -4,24 +4,31 @@
  * Deploy Status — the one place that answers "are all three services on the
  * same version, and when did each one last deploy?".
  *
- * Data comes from `lib/deploy-status.json`, written by
- * `scripts\build-panel.ps1` on every build. Nothing here calls an API, so the
- * page works even when the backend is cold-starting, and no deploy token is
- * ever shipped to the browser.
+ * Two sources, merged: `GET /api/status` for the live Render build and the live
+ * GitHub HEAD, plus the snapshot `scripts\build-panel.ps1` baked into this
+ * bundle (Netlify publish time, and the fallback when the API is cold). No
+ * deploy token ever reaches the browser.
  */
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Cloud, Github, RefreshCw, Server, TriangleAlert } from "lucide-react";
 import {
   DEPLOY_STATUS,
   SERVICES,
   formatDeployTime,
+  mergeLiveStatus,
   relativeDeployTime,
+  statusSourceLabel,
   versionsInSync,
+  type LiveDeployStatus,
   type ServiceKey,
   type ServiceStatus,
 } from "@/lib/deploy-status";
+import { getLiveDeployStatus } from "@/lib/api";
 import { SITE_VERSION_LABEL } from "@/lib/site-version";
 import { cn } from "@/lib/utils";
+
+/** The API answers within seconds when awake; poll politely. */
+const LIVE_REFRESH_MS = 60_000;
 
 const SERVICE_ICON: Record<ServiceKey, typeof Cloud> = {
   github: Github,
@@ -51,23 +58,37 @@ function statusText(service: ServiceKey, status: ServiceStatus): { label: string
   if (service === "render" && status.online === false) {
     return { label: "asleep / unreachable", tone: "text-amber-fg" };
   }
-  if (!status.deployed_at) {
+  if (service !== "render" && !status.deployed_at) {
     return { label: "no timestamp baked", tone: "text-ink-4" };
   }
   return { label: "live", tone: "text-emerald-fg" };
 }
 
 export function DeployStatusPanel() {
+  const [live, setLive] = useState<LiveDeployStatus | null>(null);
+  const [checking, setChecking] = useState(false);
   const [pulse, setPulse] = useState(0);
-  const status = DEPLOY_STATUS;
+  const status = useMemo(() => mergeLiveStatus(DEPLOY_STATUS, live), [live]);
   const inSync = useMemo(() => versionsInSync(status), [status]);
   const versions = useMemo(
     () => SERVICES.map((service) => status[service.key]?.version ?? "?"),
     [status],
   );
 
-  // Re-render for the relative timestamps without a network call.
-  const refresh = () => setPulse((value) => value + 1);
+  const refresh = useCallback(() => {
+    setChecking(true);
+    // Re-render for the relative timestamps, then swap in the live reading.
+    setPulse((value) => value + 1);
+    void getLiveDeployStatus()
+      .then((data) => data && setLive(data))
+      .finally(() => setChecking(false));
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, LIVE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [refresh]);
 
   return (
     <section key={pulse} className="flex flex-col gap-5">
@@ -81,7 +102,7 @@ export function DeployStatusPanel() {
             <div>
               <h2 className="text-base font-semibold text-ink-strong">Deploy Status</h2>
               <p className="mt-0.5 text-xs text-ink-3">
-                Version and last deploy of every service, baked at build time.
+                Live from the API, with the snapshot baked into this build.
               </p>
             </div>
           </div>
@@ -105,10 +126,11 @@ export function DeployStatusPanel() {
             <button
               type="button"
               onClick={refresh}
-              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-wash px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-3 transition hover:border-brand-2/40 hover:text-brand-fg"
+              disabled={checking}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-wash px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-3 transition hover:border-brand-2/40 hover:text-brand-fg disabled:opacity-60"
             >
-              <RefreshCw className="h-3 w-3" />
-              Refresh
+              <RefreshCw className={cn("h-3 w-3", checking && "animate-spin")} />
+              {checking ? "Checking" : "Refresh"}
             </button>
           </div>
         </div>
@@ -123,6 +145,10 @@ export function DeployStatusPanel() {
           <span>render {versions[2]}</span>
           <span className="text-ink-4/50">·</span>
           <span>snapshot {formatDeployTime(status.generated_at)}</span>
+          <span className="text-ink-4/50">·</span>
+          <span className={live ? "text-emerald-fg" : "text-ink-4"}>
+            {live ? `api ${formatDeployTime(live.generated_at)}` : "api unreachable — baked values only"}
+          </span>
         </div>
       </div>
 
@@ -180,6 +206,12 @@ export function DeployStatusPanel() {
                   <dt className="text-ink-4">State</dt>
                   <dd className={cn("font-mono text-[11px]", state.tone)}>{state.label}</dd>
                 </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-ink-4">Source</dt>
+                  <dd className="text-right font-mono text-[11px] text-ink-3">
+                    {statusSourceLabel(data)}
+                  </dd>
+                </div>
                 {service.key === "github" && data.sha && (
                   <div className="flex items-baseline justify-between gap-3">
                     <dt className="text-ink-4">Commit</dt>
@@ -215,9 +247,11 @@ export function DeployStatusPanel() {
       </div>
 
       <p className="px-1 text-[11px] leading-relaxed text-ink-4">
-        Timestamps are captured by <span className="font-mono">scripts\build-panel.ps1</span> during
-        the build, so this page never needs a login to Netlify, Render or GitHub. Run{" "}
-        <span className="font-mono">scripts\auto-update.ps1</span> to refresh every value.
+        Render and GitHub are read live from <span className="font-mono">GET /api/status</span>;
+        Netlify is the snapshot <span className="font-mono">scripts\build-panel.ps1</span> baked into
+        this bundle, because the page you are looking at is the published build. No deploy token
+        ever reaches the browser. Run <span className="font-mono">scripts\auto-update.ps1</span> to
+        move all three at once.
       </p>
     </section>
   );

@@ -6,6 +6,7 @@ import {
   withShareCode,
   type ChallengeTicket,
 } from "@/lib/panel-guard";
+import type { LiveDeployStatus } from "@/lib/deploy-status";
 
 const BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 export const TOKEN_KEY = "akash_auth_token";
@@ -969,6 +970,27 @@ export async function resellerCreateKeys(input: ResellerKeyInput): Promise<BulkK
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+/**
+ * Live per-service version + deploy time (`GET /api/status`).
+ *
+ * Public and token-free. Any failure returns null instead of throwing, because
+ * the panel always has the snapshot baked at build time to fall back on.
+ */
+export async function getLiveDeployStatus(): Promise<LiveDeployStatus | null> {
+  try {
+    const response = await fetch(withShareCode(BASE_URL, "/api/status"), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as LiveDeployStatus;
+    return data && typeof data.version === "string" ? data : null;
+  } catch {
+    return null;
+  }
 }
 
 export { BASE_URL };

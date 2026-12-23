@@ -55,9 +55,12 @@ if ($SkipBump) { $version = $prev } else { $version = Bump-Version }
 Write-Host "build-panel: v$prev -> v$version  (API $apiUrl)"
 
 # --- deploy status ---------------------------------------------------------
-# Bake the version + last-deploy timestamp of all three services into the
-# panel, so the dashboard can show "GitHub / Netlify / Render" without any
-# login, extra API call, or database table. Sources:
+# Bake a snapshot of the three services into the panel. It is the fallback the
+# dashboard shows when the API is cold, and the only source for Netlify.
+# The panel overlays the live reading from GET /api/status on top of it, which
+# is what fixes the "GitHub and Render are one version behind" drift: this
+# function runs before the push and before Render rebuilds, so its own numbers
+# can never describe the release that is about to land.
 #   GitHub  -> last commit on the branch (REST API, token from deploy.env)
 #   Netlify -> last published deploy (REST API, token from deploy.env)
 #   Render  -> /api/health version + the deploy time from this run

@@ -100,6 +100,16 @@ class Settings(BaseSettings):
     admin_ip_allowlist: list[str] = Field(default_factory=list)
     # Label shown in the authenticator app for the TOTP account.
     admin_totp_issuer: str = "AKASH AUTH"
+    # --- Deploy Status (GET /api/status) -------------------------------------
+    # Where the source of truth lives, so the panel can read the live HEAD
+    # commit instead of trusting a snapshot baked before the push. The GitHub
+    # repo is read unauthenticated: no token ever reaches the server or browser.
+    github_repo: str = "roastervai8-boop/akash-auth"
+    github_branch: str = "main"
+    # A probe is reused for this many seconds; GitHub answers ~60 req/hour per
+    # egress IP without a token, so the panel must not pay for it per request.
+    status_cache_seconds: int = 120
+    status_probe_timeout: float = 8.0
 
     @classmethod
     def settings_customise_sources(

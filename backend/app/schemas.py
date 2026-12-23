@@ -597,3 +597,31 @@ class PageBuilderResponse(BaseModel):
     signature: str
     signing_public_key: str
     expires_at: int
+
+
+# ---------------------------------------------------------------------------
+# Deploy Status (GET /api/status) - public, versions and timestamps only
+# ---------------------------------------------------------------------------
+
+
+class ServiceLiveStatus(BaseModel):
+    """One service as the API can actually observe it.
+
+    `source` tells the panel where the number came from so a stale fallback is
+    never rendered as a live value.
+    """
+
+    version: str | None = None
+    deployed_at: str | None = None
+    sha: str | None = None
+    message: str | None = None
+    online: bool = True
+    source: Literal["live", "build", "boot", "panel"] = "build"
+
+
+class DeployStatusResponse(BaseModel):
+    version: str
+    generated_at: str
+    github: ServiceLiveStatus
+    netlify: ServiceLiveStatus
+    render: ServiceLiveStatus
