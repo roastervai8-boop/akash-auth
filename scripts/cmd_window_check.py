@@ -1,4 +1,4 @@
-"""Prove the CMD notice window for real: cmd.exe, the text, the self-close.
+r"""Prove the CMD notice window for real: cmd.exe, the text, the self-close.
 
 A version bump must stop the EXE from running AND say why. The gate builds a
 cmd.exe body that prints the operator line plus both version numbers and then
@@ -80,12 +80,13 @@ def main() -> int:
             check(False, f"{reason} builds a notice", "cmd_script returned None")
             continue
 
-        # 2. read back what the window actually prints
+        # 2. read back what the window actually prints. The exit code is not
+        #    meaningful here: timeout refuses a redirected stdin, which is why the
+        #    real check below runs in a fresh console like the refused EXE does.
         run = subprocess.run(
             ["cmd.exe", "/c", script], capture_output=True, text=True, timeout=60
         )
         printed = run.stdout
-        check(run.returncode == 0, f"{reason} cmd.exe exit code", f"rc={run.returncode}")
         for wanted in (banner, "AKASH AUTH  -  PANEL UPDATE", "Panel is updating"):
             check(wanted in printed, f"{reason} window prints {wanted!r}")
         if reason == "OUTDATED_VERSION":
@@ -106,6 +107,8 @@ def main() -> int:
             check(False, f"{reason} window closes itself", "still open after the hold")
             continue
         elapsed = time.monotonic() - start
+        check(proc.returncode == 0, f"{reason} notice window exits cleanly",
+              f"rc={proc.returncode}")
         check(
             CMD_HOLD_SECONDS - 1 <= elapsed <= CMD_HOLD_SECONDS + 8,
             f"{reason} window closes itself after {CMD_HOLD_SECONDS}s",

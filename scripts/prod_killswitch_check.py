@@ -3,6 +3,9 @@
 Runs the handoff section-7 checklist against the live deployment, which is the
 only place these can be proven:
 
+0. the credentials endpoint publishes the CMD notice policy: a version bump is a
+   hard block, the notice window holds 4 seconds, and its text carries nothing but
+   the two operator banners.
 1. Alembic ``0008_key_paused_status`` really applied on Render's Postgres - the
    ``paused`` value must be accepted by the column and survive a round trip.
 2. pause / inactive / ban / key delete each refuse an SDK login.
@@ -187,6 +190,23 @@ def main() -> int:
         say(f"throwaway application {app_id} created")
 
         try:
+            # --- 0. the CMD notice policy the panel publishes for this app ----
+            creds = http.get(f"/api/admin/applications/{app_id}/credentials", headers=ADMIN)
+            ok(creds, "credentials endpoint answers")
+            if creds.status_code == 200:
+                notice = creds.json()
+                check(notice["hard_kill_on_version_bump"] is True,
+                      "version bump is published as a hard block",
+                      str(notice["hard_kill_on_version_bump"]))
+                check(notice["cmd_window_seconds"] == 4, "CMD notice holds 4 seconds",
+                      str(notice["cmd_window_seconds"]))
+                text = str(notice["cmd_window_text"])
+                check("new version updated" in text and "Panel is updating" in text,
+                      "CMD notice text carries the banner and the update line")
+                leaked = [token for token in ("paused", "banned", "revoked") if token in text]
+                check(not leaked, "CMD notice text leaks no window-only reason",
+                      ",".join(leaked))
+
             # --- 1. migration 0008: the paused value must exist in Postgres ---
             key = new_key(http, application_id, "prod-check-pause")
             key_id, key_string = key["id"], key["key_string"]
