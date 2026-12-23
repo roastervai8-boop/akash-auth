@@ -5,6 +5,8 @@ databases:
     user: akash_auth
 
 services:
+  # API only. The panel is served by Netlify (akash-auth.netlify.app),
+  # so no Docker frontend service here.
   - type: web
     name: akash-auth-api
     runtime: docker
@@ -26,20 +28,12 @@ services:
       - key: SECURE_COOKIE
         value: "true"
       - key: ADMIN_EMAIL
-        value: admin@akash.auth
+        sync: false
       - key: ADMIN_PASSWORD
         sync: false
+      # Filled in after the first deploy gives us the public URL.
       - key: PUBLIC_API_URL
         sync: false
+      # Netlify panel origin + its preview subdomains.
       - key: ALLOWED_ORIGINS
-        sync: false
-
-  - type: web
-    name: akash-auth-web
-    runtime: docker
-    plan: free
-    dockerfilePath: ./frontend/Dockerfile
-    dockerContext: ./frontend
-    envVars:
-      - key: NEXT_PUBLIC_API_URL
-        sync: false
+        value: https://akash-auth.netlify.app,https://*.netlify.app
