@@ -90,6 +90,20 @@ def test_init_db_no_longer_swallows_a_failed_upgrade() -> None:
     assert "ensure_key_status_labels" in source
 
 
+def test_init_db_runs_every_async_step_on_one_loop() -> None:
+    """An asyncpg pool cannot outlive the loop that opened it.
+
+    Each ``asyncio.run`` builds and tears down its own loop, so the enum top-up
+    and the Postgres stamp probe failed after ``create_all`` had already cached
+    an engine. Render therefore kept reporting ``migrations.applied = null`` and
+    pausing a key stayed a 500.
+    """
+    source = (BACKEND_DIR / "init_db.py").read_text(encoding="utf-8")
+    assert source.count("asyncio.run(") == 1, "boot needs a single event loop"
+    assert "await _postgres_tables_without_version()" in source, "probe must run inside that loop"
+    assert "await get_engine().dispose()" in source, "the pool must be released before the loop ends"
+
+
 async def test_key_status_topup_runs_on_every_boot(client) -> None:
     """The label guarantee is a no-op on SQLite, and never an error."""
     assert KEY_STATUS_LABELS == ("active", "paused", "inactive", "banned")

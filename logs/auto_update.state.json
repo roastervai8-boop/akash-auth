@@ -1,15 +1,15 @@
 ﻿{
-    "started":  "2026-12-23T13:22:36",
+    "started":  "2026-12-23T13:26:06",
     "steps":  {
-                  "build":  "v2.17.17",
-                  "deploy":  "https://6b2ba1131e3b77479ec1dd49--akash-auth.netlify.app",
+                  "build":  "v2.17.18",
+                  "deploy":  "https://6b2ba1df91f5ac15d4c3ad74--akash-auth.netlify.app",
                   "push":  "ok",
-                  "api":  "ok v2.17.17",
+                  "api":  "ok v2.17.18",
                   "site":  "http 200 vTrue"
               },
-    "finished":  "2026-12-23T13:24:40",
-    "duration_s":  123,
-    "version":  "2.17.17",
+    "finished":  "2026-12-23T13:28:51",
+    "duration_s":  165,
+    "version":  "2.17.18",
     "api":  "https://akash-auth-api.onrender.com",
     "site":  "https://akash-auth.netlify.app",
     "status":  "complete"

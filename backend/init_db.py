@@ -55,7 +55,7 @@ def _needs_stamp(url: str) -> bool:
     return row is None
 
 
-def _postgres_tables_without_version() -> bool:
+async def _postgres_tables_without_version() -> bool:
     """Same question as ``_needs_stamp``, asked of PostgreSQL.
 
     ``create_all()`` runs before this step, so a Render database is normally
@@ -67,30 +67,23 @@ def _postgres_tables_without_version() -> bool:
 
     from app.db import get_session_factory
 
-    async def probe() -> bool:
-        async with get_session_factory()() as session:
-            conn = await session.connection()
-            tables = (
-                await conn.execute(
-                    text(
-                        "select count(*) from information_schema.tables "
-                        "where table_schema = current_schema() "
-                        "and table_name <> 'alembic_version'"
-                    )
+    async with get_session_factory()() as session:
+        conn = await session.connection()
+        tables = (
+            await conn.execute(
+                text(
+                    "select count(*) from information_schema.tables "
+                    "where table_schema = current_schema() "
+                    "and table_name <> 'alembic_version'"
                 )
-            ).scalar() or 0
-            marker = (
-                await conn.execute(
-                    text("select to_regclass(current_schema() || '.alembic_version')")
-                )
-            ).scalar()
-        return bool(tables) and marker is None
-
-    try:
-        return asyncio.run(probe())
-    except Exception as exc:  # noqa: BLE001 - never block boot on this probe
-        print(f"schema: postgres stamp probe skipped ({exc})", file=sys.stderr)
-        return False
+            )
+        ).scalar() or 0
+        marker = (
+            await conn.execute(
+                text("select to_regclass(current_schema() || '.alembic_version')")
+            )
+        ).scalar()
+    return bool(tables) and marker is None
 
 
 def _alembic(*args: str) -> int:
@@ -113,6 +106,42 @@ def _absolutise_sqlite_url() -> None:
     os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + str((Path.cwd() / path).resolve())
 
 
+async def _boot_schema() -> bool:
+    """Every async boot step on one event loop. Returns the ``unstamped`` verdict.
+
+    The pooled asyncpg connections belong to whichever loop opened them, so
+    ``create_all``, the enum top-up and the stamp probe may not each get their
+    own ``asyncio.run`` - the later calls would fail on a dead pool and the
+    migration decision would silently default to "already migrated."
+    """
+    from app.config import settings
+    from app.db import create_all, ensure_key_status_labels, get_engine
+
+    try:
+        await create_all()
+        print("schema: create_all ok")
+    except Exception as exc:  # noqa: BLE001 - never block boot on this step
+        print(f"schema: create_all skipped ({exc})", file=sys.stderr)
+
+    # The kill-switch needs every key_status label, migration history or not.
+    try:
+        print(f"schema: key_status {await ensure_key_status_labels()}")
+    except Exception as exc:  # noqa: BLE001 - never block boot on this step
+        print(f"schema: key_status top-up failed ({exc})", file=sys.stderr)
+
+    url = settings.database_url
+    try:
+        if url.startswith("sqlite"):
+            return _needs_stamp(url)
+        return await _postgres_tables_without_version()
+    except Exception as exc:  # noqa: BLE001 - never block boot on this probe
+        print(f"schema: stamp probe failed ({exc})", file=sys.stderr)
+        return _needs_stamp(url)
+    finally:
+        # Release the pool before its loop closes, so nothing leaks a warning.
+        await get_engine().dispose()
+
+
 def main() -> int:
     _absolutise_sqlite_url()
     subprocess.run(
@@ -122,28 +151,12 @@ def main() -> int:
         env=os.environ.copy(),
     )
 
-    from app.config import settings
-    from app.db import create_all, ensure_key_status_labels
-
-    async def _create() -> None:
-        await create_all()
-
+    # start.sh runs with `set -e`, so a boot-time failure must never propagate.
     try:
-        asyncio.run(_create())
-        print("schema: create_all ok")
-    except Exception as exc:  # noqa: BLE001 - never block boot on this step
-        print(f"schema: create_all skipped ({exc})", file=sys.stderr)
-
-    # The kill-switch needs every key_status label, migration history or not.
-    try:
-        print(f"schema: key_status {asyncio.run(ensure_key_status_labels())}")
-    except Exception as exc:  # noqa: BLE001 - never block boot on this step
-        print(f"schema: key_status top-up failed ({exc})", file=sys.stderr)
-
-    url = settings.database_url
-    unstamped = _needs_stamp(url) or (
-        not url.startswith("sqlite") and _postgres_tables_without_version()
-    )
+        unstamped = asyncio.run(_boot_schema())
+    except Exception as exc:  # noqa: BLE001
+        print(f"schema: boot sequence failed ({exc})", file=sys.stderr)
+        unstamped = _needs_stamp(os.environ.get("DATABASE_URL", ""))
     if unstamped:
         print("schema: tables without a version row -> stamping alembic head")
         _alembic("stamp", "head")
