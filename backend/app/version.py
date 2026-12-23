@@ -5,4 +5,4 @@ is a single field check instead of guessing from headers. Bump it together
 with frontend/src/lib/site-version.ts on every release.
 """
 
-API_VERSION = "2.17.19"
+API_VERSION = "2.17.20"
