@@ -20,3 +20,4 @@ scripts/deploy.env
 # Compiled SDK test binaries (built locally, never shipped)
 sdk-examples/**/*.exe
 sdk-examples/**/*.obj
+logs/keepalive.log
