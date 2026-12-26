@@ -58,10 +58,12 @@ def test_every_migration_exposes_upgrade_and_downgrade() -> None:
         assert hasattr(module, "downgrade"), f"{rev.revision} has no downgrade()"
 
 
-def test_head_revision_adds_the_paused_key_status() -> None:
-    """The panel's pause/resume depends on this revision being the head."""
+def test_head_revision_adds_the_online_update_tables() -> None:
+    """0008 added paused keys; 0009 added the online auto-update tables."""
     script = _script_directory()
-    assert script.get_heads() == ["0008_key_paused_status"]
+    assert script.get_heads() == ["0009_update_releases"]
+    revisions = {rev.revision for rev in script.walk_revisions()}
+    assert "0008_key_paused_status" in revisions
 
 
 def test_paused_status_migration_is_safe_on_postgres() -> None:

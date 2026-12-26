@@ -27,6 +27,7 @@ import { SdkQuickstartPanel } from "@/components/SdkQuickstartPanel";
 import { AuditLogsPanel } from "@/components/AuditLogsPanel";
 import { ActivityPanel } from "@/components/ActivityPanel";
 import { DeployStatusPanel } from "@/components/DeployStatusPanel";
+import { UpdatesPanel } from "@/components/UpdatesPanel";
 import { CountUp } from "@/components/CountUp";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { SITE_VERSION_LABEL } from "@/lib/site-version";
@@ -306,6 +307,7 @@ export function Dashboard({ adminEmail, onOpenSecurity, onLogout }: DashboardPro
             {tab === "runs" && <ActivityPanel kind="runs" applicationId={activeAppId} />}
             {tab === "logins" && <ActivityPanel kind="logins" applicationId={activeAppId} />}
             {tab === "sdk" && <SdkQuickstartPanel />}
+            {tab === "updates" && <UpdatesPanel activeApplicationId={activeAppId} />}
             {tab === "deploy" && <DeployStatusPanel />}
             {tab === "audit" && <AuditLogsPanel applicationId={activeAppId} />}
           </div>

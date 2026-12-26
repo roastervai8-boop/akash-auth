@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.antitamper import consume_nonce, nonce_seen, should_log_run
 from app.audit import log_audit, mask_key, user_agent
+from app.config import settings
 from app.db import database_reachable, get_db
 from app.keyguard import cooldown_seconds, record_failure, record_success
 from app.models import Session, SessionStatus
@@ -324,6 +325,7 @@ async def verify_app(
         enforce_version=app.enforce_version,
         required_version=app.version,
         update_url=app.update_url,
+        update_manifest_url=f"{settings.public_api_url.rstrip('/')}/api/sdk/updates/manifest?app_id={app.app_id}",
         heartbeat_interval_sec=app.heartbeat_interval_sec,
         signing_public_key=derive_signing_public_key_hex(app.app_id),
         reason="OK",
@@ -769,7 +771,7 @@ async def validate_device(
 INTEGRATION_MANIFEST = {
     "protocol": "akash-auth/v1",
     "name": "AKASH AUTH Universal License Authentication Protocol",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "description": (
         "Machine-readable integration contract for AI coding agents and SDK authors. "
         "AKASH AUTH enforces license, device binding, application version, Ed25519 signed "
@@ -862,7 +864,7 @@ INTEGRATION_MANIFEST = {
     "standard_flow": [
         "1. Configure API_URL, APP_ID, SIGNING_PUBLIC_KEY, and LOCAL_APP_VERSION in the target project.",
         "2. On launch, call POST /api/sdk/apps/verify with app_id, app_version, and a random client_nonce; verify the returned Ed25519 signature before trusting valid.",
-        "3. On login, call POST /api/sdk/auth/login with app_id, key_string, username, device_id, app_version, and random client_nonce.",
+        "3. On login, call POST /api/sdk/auth/login with app_id, key_string, device_id, app_version, and random client_nonce. username is optional: license-only clients omit it and log in with the key alone.",
         "4. Verify the returned Ed25519 signature against SIGNING_PUBLIC_KEY and check app_version == LOCAL_APP_VERSION.",
         "5. Gate main-page access on the verified session_token and server-delivered variables.",
         "6. Inside the main page, run a continuous heartbeat scanner calling POST /api/sdk/auth/heartbeat every heartbeat_interval_sec seconds.",
@@ -1018,6 +1020,24 @@ INTEGRATION_MANIFEST = {
         "an admin sets old_version_allowed=true does an already-running EXE keep its "
         "session (valid=true, required_version = new version) until it closes."
     ),
+    "auto_update": {
+        "description": (
+            "Online file auto-update. Admin uploads an EXE/DLL/... under Workspace -> Updates; "
+            "the file is stored server-side with SHA-256. A loader reads "
+            "GET /api/sdk/updates/manifest?app_id=... for the newest published file per name and "
+            "streams it from the returned download_url (no token needed; the URL carries a random UUID)."
+        ),
+        "manifest": "GET /api/sdk/updates/manifest?app_id={APP_ID}",
+        "check": "POST /api/sdk/updates/check {app_id, client_version, local_files:[{file_name, sha256}]}",
+        "download": "GET /api/sdk/updates/{release_id}/download",
+        "rules": [
+            "Download the file to a temporary path, verify its SHA-256 equals the manifest sha256, and only then replace the local file.",
+            "Keep a backup of the previous file; never overwrite a running EXE in place - rename it to .old, move the new one in, restart, delete .old on next boot.",
+            "Pinned files (pinned=true) must be installed by every loader that does not already have that exact sha256.",
+            "The C# client sdk-examples/csharp/AkashUpdater.cs implements this contract.",
+        ],
+        "sdk_file": "sdk-examples/csharp/AkashUpdater.cs",
+    },
     "reason_codes": REASON_DESCRIPTIONS,
 }
 

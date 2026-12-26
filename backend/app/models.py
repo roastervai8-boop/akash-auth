@@ -12,6 +12,7 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    LargeBinary,
     String,
     Uuid,
     func,
@@ -331,6 +332,80 @@ class AuditLog(Base):
     )
 
 
+class ReleaseBlob(Base):
+    """Raw bytes of one uploaded update file.
+
+    Kept in its own table so the release list query never has to drag
+    megabytes of EXE/DLL through PostgreSQL; the bytes are only read when a
+    client actually downloads the file.
+    """
+
+    __tablename__ = "release_blobs"
+
+    release_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("app_releases.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+
+class AppRelease(Base):
+    """One uploaded update file (EXE / DLL / any binary) for one application.
+
+    Every upload gets a new UUID, so the download URL is unguessable even
+    though the endpoints are public: a loader only knows the URL after its
+    license login returned the manifest. ``is_published`` is the switch a
+    loader follows; ``is_active`` turns a release into a kill-switch pin (a
+    client whose ``file_name`` is pinned to this release and whose hash
+    differs is told to update from it).
+    """
+
+    __tablename__ = "app_releases"
+    __table_args__ = (
+        Index("ix_app_releases_app_created", "application_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    application_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("applications.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    file_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    content_type: Mapped[str] = mapped_column(
+        String(120), default="application/octet-stream", nullable=False
+    )
+    version: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    is_published: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
+    download_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    uploaded_by: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("admins.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    application: Mapped["Application"] = relationship()
+    blob: Mapped["ReleaseBlob | None"] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True, uselist=False
+    )
+
+
 class RevokedToken(Base):
     """Durable access-token blacklist.
 
@@ -361,6 +436,8 @@ __all__ = [
     "AuditLog",
     "Reseller",
     "RevokedToken",
+    "AppRelease",
+    "ReleaseBlob",
     "KeyStatus",
     "SessionStatus",
 ]

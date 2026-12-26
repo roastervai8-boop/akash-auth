@@ -53,6 +53,10 @@ _PATH_LIMITS: dict[str, int] = {
     "/api/sdk/auth/validate": 180,
     # Panel polling only; the payload behind it is cached server-side.
     "/api/status": 30,
+    # Online auto-update: manifest/check-in polling by loaders and the download
+    # of (up to 200 MB) update files. The download path is prefix-matched below.
+    "/api/sdk/updates/manifest": 240,
+    "/api/sdk/updates/check": 240,
 }
 
 _hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
@@ -65,6 +69,8 @@ def limit_for(path: str) -> int:
         return _PATH_LIMITS[path]
     if path.startswith("/api/auth/"):
         return 20
+    if path.startswith("/api/sdk/updates/") and path.endswith("/download"):
+        return 120
     if path.startswith("/api/sdk/"):
         return 120
     return max(1, settings.rate_limit_per_minute)

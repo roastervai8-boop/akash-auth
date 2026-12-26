@@ -29,12 +29,14 @@ from app.page_builder import (
 from app.models import (
     Admin,
     Application,
+    AppRelease,
     AppVariable,
     AuditLog,
     Device,
     KeyStatus,
     LicenseKey,
     Reseller,
+    ReleaseBlob,
     ResellerApplication,
     Session,
     SessionStatus,
@@ -442,6 +444,14 @@ async def delete_application(
     await db.execute(delete(Device).where(Device.application_id == app.id))
     await db.execute(delete(LicenseKey).where(LicenseKey.application_id == app.id))
     await db.execute(delete(AppVariable).where(AppVariable.application_id == app.id))
+    await db.execute(
+        delete(ReleaseBlob).where(
+            ReleaseBlob.release_id.in_(
+                select(AppRelease.id).where(AppRelease.application_id == app.id)
+            )
+        )
+    )
+    await db.execute(delete(AppRelease).where(AppRelease.application_id == app.id))
     await db.execute(
         delete(ResellerApplication).where(ResellerApplication.application_id == app.id)
     )
@@ -1470,6 +1480,8 @@ async def reset_all_data(
     await db.execute(delete(Device))
     await db.execute(delete(LicenseKey))
     await db.execute(delete(AppVariable))
+    await db.execute(delete(ReleaseBlob))
+    await db.execute(delete(AppRelease))
     await db.execute(delete(ResellerApplication))
     await db.execute(delete(Reseller))
     await db.execute(delete(Application))

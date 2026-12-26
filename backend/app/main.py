@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.db import create_all
 from app.rate_limit import RateLimitMiddleware
-from app.routers import admin, auth, reseller, sdk, status as deploy_status
+from app.routers import admin, auth, reseller, sdk, status as deploy_status, updates
 
 logger = logging.getLogger("akash-auth")
 
@@ -74,6 +74,9 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(reseller.router, prefix="/api")
 app.include_router(sdk.router, prefix="/api")
+# Online file auto-update: admin upload routes + public SDK manifest/download/check.
+app.include_router(updates.admin_router, prefix="/api")
+app.include_router(updates.sdk_router, prefix="/api")
 # Live per-service version + deploy time for the panel's Deploy Status tab.
 app.include_router(deploy_status.router, prefix="/api")
 

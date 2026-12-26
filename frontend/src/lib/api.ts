@@ -67,6 +67,44 @@ export interface UpdateApplicationInput {
   heartbeat_interval_sec?: number;
 }
 
+export interface ReleaseRecord {
+  id: string;
+  application_id: string;
+  app_id: string;
+  file_name: string;
+  version: string;
+  size_bytes: number;
+  sha256: string;
+  notes: string | null;
+  content_type: string;
+  is_published: boolean;
+  is_active: boolean;
+  download_count: number;
+  download_url: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface UpdateManifestPreview {
+  app_id: string;
+  app_name: string | null;
+  app_version: string;
+  update_url: string | null;
+  public_key: string | null;
+  generated_at: string;
+  files: Array<{
+    file_name: string;
+    version: string;
+    sha256: string;
+    size_bytes: number;
+    notes: string | null;
+    release_id: string;
+    download_url: string;
+    download_count: number;
+    pinned: boolean;
+  }>;
+}
+
 export interface KeyRecord {
   id: string;
   key_string: string;
@@ -331,6 +369,34 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
+/** Raw authenticated fetch (no JSON parsing) — used for multipart uploads. */
+async function adminFetchRaw(path: string, init: RequestInit = {}): Promise<{ status: number; text: string }> {
+  const headers = new Headers(init.headers);
+  const token = getToken();
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+    if (behindGateway()) headers.set("X-Akash-Token", token);
+  }
+  let response: Response;
+  try {
+    response = await fetch(withShareCode(BASE_URL, path), { ...init, headers });
+  } catch {
+    throw new ApiError("Cannot reach the AKASH AUTH API. Check that the backend is running.", 0);
+  }
+  const text = await response.text();
+  if (!response.ok) {
+    let message = `Upload failed (${response.status})`;
+    try {
+      const payload = JSON.parse(text) as { detail?: string };
+      if (typeof payload.detail === "string") message = payload.detail;
+    } catch {
+      // keep generic message
+    }
+    throw new ApiError(message, response.status);
+  }
+  return { status: response.status, text };
+}
+
 /**
  * Same contract as `apiFetch`, but authenticates with the reseller bucket
  * and never touches the admin session: a 401 here kills only the reseller
@@ -527,6 +593,53 @@ export async function getApplication(appId: string): Promise<Application> {
 
 export async function getCredentials(appId: string): Promise<Credentials> {
   return apiFetch<Credentials>(`/api/admin/applications/${encodeURIComponent(appId)}/credentials`);
+}
+
+export async function listReleases(appId: string): Promise<ReleaseRecord[]> {
+  return apiFetch<ReleaseRecord[]>(`/api/admin/applications/${encodeURIComponent(appId)}/releases`);
+}
+
+export async function uploadRelease(
+  appId: string,
+  input: { file: File; version: string; notes: string; bumpAppVersion: boolean },
+): Promise<ReleaseRecord> {
+  const form = new FormData();
+  form.append("file", input.file, input.file.name);
+  form.append("version", input.version);
+  form.append("notes", input.notes);
+  form.append("bump_app_version", input.bumpAppVersion ? "true" : "false");
+  const { text } = await adminFetchRaw(
+    `/api/admin/applications/${encodeURIComponent(appId)}/releases`,
+    { method: "POST", body: form },
+  );
+  return JSON.parse(text) as ReleaseRecord;
+}
+
+export async function updateRelease(
+  releaseId: string,
+  patch: { is_published?: boolean; is_active?: boolean; version?: string; notes?: string },
+): Promise<ReleaseRecord> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  const qs = params.toString();
+  return apiFetch<ReleaseRecord>(
+    `/api/admin/releases/${encodeURIComponent(releaseId)}${qs ? `?${qs}` : ""}`,
+    { method: "PATCH" },
+  );
+}
+
+export async function deleteRelease(releaseId: string): Promise<void> {
+  await apiFetch<{ message: string }>(`/api/admin/releases/${encodeURIComponent(releaseId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function getUpdateManifestPreview(appId: string): Promise<UpdateManifestPreview> {
+  return apiFetch<UpdateManifestPreview>(
+    `/api/admin/applications/${encodeURIComponent(appId)}/update-manifest`,
+  );
 }
 
 export async function deleteApplication(appId: string): Promise<void> {

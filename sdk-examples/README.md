@@ -6,7 +6,7 @@ Reference clients for `akash-auth/v1`. They are complete implementations, not st
 | --- | --- | --- |
 | `python/` | Python 3.11+ | `akash_auth_client.py` (httpx) |
 | `cpp/` | C++17 | `akash_auth_client.h`, `akash_auth_client.cpp` (libcurl + nlohmann/json) |
-| `csharp/` | .NET 6+ | `AkashAuthClient.cs` (HttpClient) |
+| `csharp/` | .NET 6+ | `AkashAuthClient.cs` (HttpClient), `AkashUpdater.cs` (online EXE/DLL auto-update) |
 | `android/` | Android Java | `AkashAuthClient.java` (OkHttp + org.json) |
 
 All clients follow the same flow:

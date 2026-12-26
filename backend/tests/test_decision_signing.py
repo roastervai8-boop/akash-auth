@@ -289,7 +289,7 @@ async def test_decision_manifest_documents_signed_contract(client: AsyncClient) 
     res = await client.get("/api/integration/manifest")
     assert res.status_code == 200
     body = res.json()
-    assert body["version"] == "1.4.0"
+    assert body["version"] == "1.5.0"
     anti = body["anti_tamper"]
     assert "signed_decisions" in anti
     assert "client_side_hardening" in anti

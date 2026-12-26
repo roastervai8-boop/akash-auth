@@ -443,6 +443,7 @@ class AppVerifyResponse(BaseModel):
     enforce_version: bool = True
     required_version: str | None = None
     update_url: str | None = None
+    update_manifest_url: str | None = None
     heartbeat_interval_sec: int | None = None
     signing_public_key: str | None = None
     server_time: int | None = None
@@ -455,7 +456,10 @@ class UserAuthRequest(BaseModel):
     app_id: str = Field(min_length=1, max_length=100)
     app_secret: str | None = Field(default=None, max_length=128)
     key_string: str = Field(min_length=1, max_length=64)
-    username: str = Field(min_length=1, max_length=320)
+    # Optional: license-only clients send the key alone (no username, no
+    # password). When it is missing the audit row keeps username empty, the
+    # license key is never copied into the log.
+    username: str | None = Field(default=None, max_length=320)
     device_id: str = Field(min_length=1, max_length=255)
     platform: str | None = Field(default=None, max_length=64)
     app_version: str | None = Field(default=None, max_length=64)
@@ -608,6 +612,74 @@ class PageBuilderResponse(BaseModel):
 # ---------------------------------------------------------------------------
 # Deploy Status (GET /api/status) - public, versions and timestamps only
 # ---------------------------------------------------------------------------
+
+
+class ReleaseOut(BaseModel):
+    """One uploaded update file as the admin panel sees it."""
+
+    id: str
+    application_id: str
+    app_id: str
+    file_name: str
+    version: str
+    size_bytes: int
+    sha256: str
+    notes: str | None = None
+    content_type: str = "application/octet-stream"
+    is_published: bool = True
+    is_active: bool = True
+    download_count: int = 0
+    download_url: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class UpdateFileStatus(BaseModel):
+    """One update file the SDK tells a loader about."""
+
+    file_name: str
+    version: str
+    sha256: str
+    size_bytes: int
+    notes: str | None = None
+    release_id: str
+    download_url: str
+    download_count: int = 0
+    updated_at: datetime | None = None
+    pinned: bool = True
+
+
+class UpdateManifestResponse(BaseModel):
+    app_id: str
+    app_name: str | None = None
+    app_version: str
+    update_url: str | None = None
+    public_key: str | None = None
+    generated_at: datetime
+    files: list[UpdateFileStatus] = Field(default_factory=list)
+
+
+class LocalUpdateFile(BaseModel):
+    """What a loader currently has on disk: file name + SHA-256."""
+
+    file_name: str = Field(min_length=1, max_length=255)
+    sha256: str = Field(min_length=64, max_length=64)
+
+
+class UpdateCheckRequest(BaseModel):
+    app_id: str = Field(min_length=1, max_length=100)
+    client_version: str | None = Field(default=None, max_length=64)
+    local_files: list[LocalUpdateFile] = Field(default_factory=list, max_length=100)
+
+
+class UpdateCheckResponse(BaseModel):
+    app_id: str
+    app_version: str
+    client_version: str | None = None
+    update_required: bool = False
+    updates: list[UpdateFileStatus] = Field(default_factory=list)
+    up_to_date: list[str] = Field(default_factory=list)
+    generated_at: datetime
 
 
 class ServiceLiveStatus(BaseModel):

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
+  CloudUpload,
   Code2,
   History,
   KeyRound,
@@ -30,7 +31,8 @@ export type SidebarTab =
   | "runs"
   | "logins"
   | "audit"
-  | "deploy";
+  | "deploy"
+  | "updates";
 
 export interface SidebarGroup {
   label: string;
@@ -50,6 +52,7 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
       { id: "keys", label: "License Keys", icon: KeyRound },
       { id: "runs", label: "Run Details", icon: Monitor },
       { id: "logins", label: "Login Details", icon: LogIn },
+      { id: "updates", label: "Updates", icon: CloudUpload },
       { id: "deploy", label: "Deploy Status", icon: Rocket },
       { id: "audit", label: "Audit Logs", icon: History },
     ],

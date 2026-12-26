@@ -77,7 +77,15 @@ Open `http://localhost:3000` and sign in with the admin account created above.
 | `GET/POST /api/admin/keys` | List / create keys |
 | `PATCH/DELETE /api/admin/keys/{key_id}` | Change status / delete key |
 | `GET /api/admin/audit-logs` | Recent admin actions |
-| `POST /api/sdk/apps/verify` | Application verification |
+| `GET /api/admin/applications/{app_id}/releases` | List uploaded update files |
+| `POST /api/admin/applications/{app_id}/releases` | Upload update file (EXE/DLL/…, up to 200 MB) |
+| `PATCH/DELETE /api/admin/releases/{release_id}` | Publish / hide / pin / unpin / delete an update file |
+| `GET /api/admin/applications/{app_id}/update-manifest` | Preview the manifest a loader would see |
+| `POST /api/admin/updates/check` | Dry-run: which files would a loader update |
+| `POST /api/sdk/apps/verify` | Application verification (returns `update_manifest_url`) |
+| `GET /api/sdk/updates/manifest?app_id=` | Latest published update files + SHA-256 + download links |
+| `POST /api/sdk/updates/check` | Compare local SHA-256 hashes → list of files to update |
+| `GET /api/sdk/updates/{release_id}/download` | Download an update file |
 | `POST /api/sdk/licenses/verify` | License verification + device binding |
 | `POST /api/sdk/licenses/status` | Non-mutating license status |
 | `POST /api/sdk/auth/login` | User authentication → session token |
