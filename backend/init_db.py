@@ -99,51 +99,34 @@ _HEAD_INDEXES = ("ix_app_releases_application_id", "ix_app_releases_app_created"
 _PREVIOUS_REVISION = "0008_key_paused_status"
 
 
-def _head_schema_present(url: str) -> bool:
-    """True when a Postgres/SQLite database already carries every head object."""
+async def _head_schema_present(conn) -> bool:
+    """True when the connection's database already carries every head object."""
     try:
-        from sqlalchemy import create_engine, inspect
+        from sqlalchemy import inspect
 
-        sync_url = url.replace("postgresql+asyncpg://", "postgresql://").replace(
-            "sqlite+aiosqlite://", "sqlite://"
-        )
-        connect_args = (
-            {"connect_timeout": 10} if sync_url.startswith("postgresql") else {}
-        )
-        eng = create_engine(sync_url, connect_args=connect_args)
-        try:
-            insp = inspect(eng)
+        def _check(sync_conn) -> bool:
+            insp = inspect(sync_conn)
             names = set(insp.get_table_names())
             if not all(t in names for t in _HEAD_TABLES):
                 return False
             indexes = {ix["name"] for ix in insp.get_indexes("app_releases")}
             return all(ix in indexes for ix in _HEAD_INDEXES)
-        finally:
-            eng.dispose()
+
+        return await conn.run_sync(_check)
     except Exception as exc:  # noqa: BLE001 - a probe must never block boot
         print(f"schema: head-schema probe failed ({exc})", file=sys.stderr)
         return False
 
 
-def _current_stamp(url: str) -> str | None:
+async def _current_stamp(conn) -> str | None:
     """The revision in alembic_version, or None when it cannot be read."""
     try:
-        from sqlalchemy import create_engine, text
+        from sqlalchemy import text
 
-        sync_url = url.replace("postgresql+asyncpg://", "postgresql://").replace(
-            "sqlite+aiosqlite://", "sqlite://"
-        )
-        connect_args = (
-            {"connect_timeout": 10} if sync_url.startswith("postgresql") else {}
-        )
-        eng = create_engine(sync_url, connect_args=connect_args)
-        try:
-            with eng.connect() as conn:
-                return conn.execute(
-                    text("select version_num from alembic_version limit 1")
-                ).scalar_one_or_none()
-        finally:
-            eng.dispose()
+        row = (
+            await conn.execute(text("select version_num from alembic_version limit 1"))
+        ).scalar_one_or_none()
+        return str(row) if row is not None else None
     except Exception:  # noqa: BLE001 - absent table means "unknown"
         return None
 
@@ -171,10 +154,48 @@ async def _boot_schema() -> bool:
     ``create_all``, the enum top-up and the stamp probe may not each get their
     own ``asyncio.run`` - the later calls would fail on a dead pool and the
     migration decision would silently default to "already migrated."
+
+    Order matters: the schema probes run BEFORE create_all. create_all builds
+    every model table, so on a database still stamped 0008 it would create
+    0009's tables and then `alembic upgrade head` dies on "table app_releases
+    already exists" - the stamp could never advance.
     """
     from app.config import settings
     from app.db import create_all, ensure_key_status_labels, get_engine
 
+    url = settings.database_url
+    engine = get_engine()
+
+    # 1) probe the stamp on the live engine (asyncpg/aiosqlite, one loop)
+    stamp: str | None = None
+    head_objects = False
+    try:
+        async with engine.connect() as conn:
+            stamp = await _current_stamp(conn)
+            if stamp is not None and stamp == _PREVIOUS_REVISION:
+                head_objects = await _head_schema_present(conn)
+    except Exception as exc:  # noqa: BLE001 - never block boot on this probe
+        print(f"schema: stamp probe failed ({exc})", file=sys.stderr)
+
+    # 2) migrate / heal before create_all gets a chance to build head tables
+    if stamp is not None:
+        if stamp == _PREVIOUS_REVISION and head_objects:
+            print(
+                f"schema: stamp {stamp} is behind but head objects exist -> stamping alembic head"
+            )
+            _alembic("stamp", "head")
+        else:
+            code = _alembic("upgrade", "head")
+            if code != 0:
+                # Boot continues on purpose (a crash-loop would take the panel and
+                # every running EXE down with it), but the drift stays in the log and
+                # in GET /api/status -> migrations.applied.
+                print(
+                    f"schema: ALEMBIC UPGRADE FAILED (rc={code}) - serving the old schema",
+                    file=sys.stderr,
+                )
+
+    # 3) create_all: makes a brand-new database whole and tops up dev SQLite.
     try:
         await create_all()
         print("schema: create_all ok")
@@ -187,7 +208,6 @@ async def _boot_schema() -> bool:
     except Exception as exc:  # noqa: BLE001 - never block boot on this step
         print(f"schema: key_status top-up failed ({exc})", file=sys.stderr)
 
-    url = settings.database_url
     try:
         if url.startswith("sqlite"):
             return _needs_stamp(url)
@@ -216,41 +236,12 @@ def main() -> int:
         # hand — which is precisely the downtime this whole path exists to avoid.
         print(f"schema: prepare_db failed ({exc}) - continuing", file=sys.stderr)
 
-    url = os.environ.get("DATABASE_URL", "")
-
-    # Migration BEFORE create_all. create_all builds every model table, so when
-    # the stamp is behind (e.g. 0008) it would create 0009's tables and then
-    # `alembic upgrade head` dies on "table app_releases already exists" - the
-    # stamp can never advance. Running the upgrade first lets the migration
-    # create its own tables and write its version row; create_all afterwards is
-    # a no-op for them and still covers a brand-new/unstamped database.
-    stamp = _current_stamp(url)
-    if stamp is not None:
-        if stamp == _PREVIOUS_REVISION and _head_schema_present(url):
-            # Objects already exist (a prior create_all boot built them) but the
-            # marker is stale. `upgrade head` would abort on CREATE TABLE, so
-            # write the head stamp directly: the schema really is at head.
-            print(
-                f"schema: stamp {stamp} is behind but head objects exist -> stamping alembic head"
-            )
-            _alembic("stamp", "head")
-        else:
-            code = _alembic("upgrade", "head")
-            if code != 0:
-                # Boot continues on purpose (a crash-loop would take the panel and
-                # every running EXE down with it), but the drift stays in the log and
-                # in GET /api/status -> migrations.applied.
-                print(
-                    f"schema: ALEMBIC UPGRADE FAILED (rc={code}) - serving the old schema",
-                    file=sys.stderr,
-                )
-
     # start.sh runs with `set -e`, so a boot-time failure must never propagate.
     try:
         unstamped = asyncio.run(_boot_schema())
     except Exception as exc:  # noqa: BLE001
         print(f"schema: boot sequence failed ({exc})", file=sys.stderr)
-        unstamped = _needs_stamp(url)
+        unstamped = _needs_stamp(os.environ.get("DATABASE_URL", ""))
     if unstamped:
         print("schema: tables without a version row -> stamping alembic head")
         _alembic("stamp", "head")

@@ -1,19 +1,19 @@
 ﻿{
-    "generated_at":  "2026-12-26T15:46:06.2403456Z",
+    "generated_at":  "2026-12-26T15:54:08.7776901Z",
     "github":  {
-                   "version":  "2.19.0",
-                   "deployed_at":  "2026-12-26T15:39:06Z",
-                   "sha":  "06b92f3",
-                   "message":  "v2.19.0: online file auto-update (upload EXE/DLL in panel, loaders update from manifest)"
+                   "version":  "2.19.1",
+                   "deployed_at":  "2026-12-26T15:47:25Z",
+                   "sha":  "7e83b0f",
+                   "message":  "v2.19.1: run alembic upgrade before create_all so a behind stamp can advance"
                },
     "netlify":  {
-                    "version":  "2.19.1",
-                    "deployed_at":  "2026-12-26T15:40:31.738Z",
-                    "deploy_id":  "6b2fdfdff897ba6e08da2b95"
+                    "version":  "2.19.2",
+                    "deployed_at":  "2026-12-26T15:47:12.887Z",
+                    "deploy_id":  "6b2fe17702f023139fdd014d"
                 },
     "render":  {
-                   "version":  "2.19.0",
-                   "deployed_at":  "2026-12-26T15:46:06.2403456Z",
+                   "version":  "2.19.1",
+                   "deployed_at":  "2026-12-26T15:54:08.7776901Z",
                    "online":  true,
                    "url":  "https://akash-auth-api.onrender.com"
                }
