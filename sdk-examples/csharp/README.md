@@ -14,34 +14,34 @@ Pass APP_SECRET only from trusted server configuration. Store `SessionToken` wit
 
 ## Auto-update (`AkashUpdater.cs`)
 
-Upload your loader EXE / DLLs in the panel (**Workspace -> Updates**), copy the manifest link shown there, and drop `AkashUpdater.cs` into your loader project.
+Upload your loader EXE / DLLs in the panel (**Workspace -> Updates**). Every file in the list has a **Copy link** button — paste that link into your loader. Nothing else to configure.
 
 ```csharp
+// the URL you copied with "Copy link" in the panel
+private const string UPDATE_LINK = "https://akash-auth-api.onrender.com/api/sdk/updates/<id>/download";
+
 // once at startup: remove leftovers from the previous update
 AkashUpdater.CleanupOld(AppContext.BaseDirectory);
 
-// check the manifest, download changed files, verify SHA-256, swap them in, restart
-var result = await AkashUpdater.CheckAndUpdateAsync(
-    apiUrl: "https://akash-auth-api.onrender.com",
-    appId: APP_ID,
-    targetDirectory: AppContext.BaseDirectory,
-    exeName: "Loader.exe");
+// check the link, download if changed, verify SHA-256, swap in, restart
+var result = await AkashUpdater.CheckAndUpdateFromLinkAsync(
+    UPDATE_LINK, AppContext.BaseDirectory, "Loader.exe");
 if (!string.IsNullOrEmpty(result.Error)) Console.WriteLine(result.Error);
 if (result.Restarting) return; // the updater already started the new process
 
-// or keep it running in the background:
-_ = AkashUpdater.StartAutoUpdateLoop(
-    apiUrl: "https://akash-auth-api.onrender.com",
-    appId: APP_ID,
-    targetDirectory: AppContext.BaseDirectory,
-    exeName: "Loader.exe",
-    interval: TimeSpan.FromMinutes(10));
+// or keep checking in the background:
+_ = AkashUpdater.StartAutoUpdateLoopFromLink(
+    UPDATE_LINK, AppContext.BaseDirectory, "Loader.exe", TimeSpan.FromMinutes(10));
 ```
 
-How it works:
+How the one-link update works:
 
-- `GET /api/sdk/updates/manifest?app_id=...` returns the newest published file per file name with its `sha256` and `download_url`.
-- Files marked **pinned** are always installed; **optional** ones only when the loader already has a file with that name.
-- Runs are idempotent: if the local SHA-256 already matches, nothing is downloaded.
+- `{link}` itself downloads the file (open it in a browser to test). `{link}/meta` returns its `file_name` + `sha256`.
+- If the local file's SHA-256 already matches, nothing is downloaded.
 - A running EXE cannot be overwritten on Windows, so the old file is renamed to `.old`, the new file moved into place, and the loader restarted with an `update` argument. `CleanupOld` deletes `.old` files on the next start.
-- Nothing is ever accepted without matching the manifest's SHA-256; a mismatch returns an error and leaves the old file untouched.
+- Nothing is ever accepted without matching the SHA-256; a mismatch returns an error and leaves the old file untouched.
+- Re-upload a new build with the same file name for a new link; paste the new link into the loader.
+
+### Manifest mode (optional, for many files at once)
+
+If you would rather keep one manifest URL per application, the older API is still there: `GET /api/sdk/updates/manifest?app_id=...` returns the newest published file per file name, and `CheckAndUpdateAsync` / `StartAutoUpdateLoop` take `apiUrl` + `appId` exactly as before. Admin-side `PATCH /api/admin/releases/{id}?is_published=...&is_active=...` (hide / pin) and `GET /api/admin/applications/{app_id}/update-manifest` remain available for scripts.

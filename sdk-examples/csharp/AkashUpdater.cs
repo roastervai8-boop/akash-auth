@@ -235,11 +235,165 @@ public static class AkashUpdater
         }
     }
 
-    private static async Task DownloadAsync(UpdateFile file, string destination, Action<double>? progress, CancellationToken ct)
+    /// <summary>Result of one link-based update pass (see <see cref="CheckAndUpdateFromLinkAsync"/>).</summary>
+    public sealed class LinkUpdateResult
     {
-        using var response = await Http.GetAsync(file.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        public bool Updated { get; set; }
+        public bool Restarting { get; set; }
+        public string FileName { get; set; } = "";
+        public string? Error { get; set; }
+    }
+
+    /// <summary>Metadata returned by <c>{link}/meta</c>.</summary>
+    private sealed class LinkMeta
+    {
+        [JsonPropertyName("file_name")] public string FileName { get; set; } = "";
+        [JsonPropertyName("sha256")] public string Sha256 { get; set; } = "";
+        [JsonPropertyName("size_bytes")] public long SizeBytes { get; set; }
+        [JsonPropertyName("download_url")] public string DownloadUrl { get; set; } = "";
+    }
+
+    /// <summary>
+    /// One-link update: <paramref name="link"/> is the URL copied with the
+    /// "Copy link" button in the panel (e.g.
+    /// <c>https://host/api/sdk/updates/{id}/download</c>).
+    ///
+    /// The updater reads <c>{link}/meta</c> for the file name + SHA-256, and
+    /// if the local copy differs it downloads the link, verifies the hash,
+    /// swaps the file in (renaming the running EXE to <c>.old</c> first) and
+    /// restarts the loader. Only one link is needed — no app id, no manifest.
+    /// </summary>
+    /// <param name="link">The copied download link.</param>
+    /// <param name="targetDirectory">Folder that holds the loader EXE and its DLLs.</param>
+    /// <param name="exeName">The loader EXE name — if the link's file is this, the process restarts.</param>
+    /// <param name="restartIfExeUpdated">False = leave the new EXE staged and return Restarting=false.</param>
+    /// <param name="progress">Optional 0..1 progress callback.</param>
+    public static async Task<LinkUpdateResult> CheckAndUpdateFromLinkAsync(
+        string link,
+        string targetDirectory,
+        string exeName,
+        bool restartIfExeUpdated = true,
+        Action<double>? progress = null,
+        CancellationToken ct = default)
+    {
+        var result = new LinkUpdateResult();
+        var baseUrl = link.TrimEnd('/');
+        try
+        {
+            using var metaResponse = await Http.GetAsync(baseUrl + "/meta", ct).ConfigureAwait(false);
+            if (!metaResponse.IsSuccessStatusCode)
+            {
+                result.Error = $"link HTTP {(int)metaResponse.StatusCode}";
+                return result;
+            }
+            var meta = await metaResponse.Content.ReadFromJsonAsync<LinkMeta>(cancellationToken: ct).ConfigureAwait(false);
+            if (meta == null || string.IsNullOrWhiteSpace(meta.FileName) || string.IsNullOrWhiteSpace(meta.Sha256))
+            {
+                result.Error = "invalid link metadata";
+                return result;
+            }
+            result.FileName = meta.FileName;
+
+            Directory.CreateDirectory(targetDirectory);
+            var localPath = Path.Combine(targetDirectory, meta.FileName);
+            var exists = File.Exists(localPath);
+            if (exists)
+            {
+                var localSha = await Sha256HexAsync(localPath, ct).ConfigureAwait(false);
+                if (string.Equals(localSha, meta.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    return result; // already up to date
+                }
+            }
+
+            // Download from the link the loader was given (not the URL in meta),
+            // so the copied link is the single source of truth.
+            var temp = localPath + ".new";
+            try
+            {
+                await DownloadUrlAsync(baseUrl, temp, meta.SizeBytes, progress, ct).ConfigureAwait(false);
+                var got = await Sha256HexAsync(temp, ct).ConfigureAwait(false);
+                if (!string.Equals(got, meta.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDelete(temp);
+                    result.Error = "HASH_MISMATCH:" + meta.FileName;
+                    return result;
+                }
+
+                var backup = localPath + ".old";
+                TryDelete(backup);
+                if (exists)
+                {
+                    try
+                    {
+                        File.Move(localPath, backup);
+                    }
+                    catch (IOException)
+                    {
+                        if (!MoveFileEx(localPath, backup, MOVEFILE_REPLACE_EXISTING))
+                        {
+                            TryDelete(temp);
+                            result.Error = "FILE_IN_USE:" + meta.FileName;
+                            return result;
+                        }
+                    }
+                }
+                File.Move(temp, localPath);
+                result.Updated = true;
+
+                var isLoaderExe = string.Equals(meta.FileName, exeName, StringComparison.OrdinalIgnoreCase);
+                if (isLoaderExe && restartIfExeUpdated)
+                {
+                    result.Restarting = true;
+                    RestartProcess(localPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException or TaskCanceledException)
+            {
+                TryDelete(temp);
+                result.Error = $"{ex.GetType().Name}: {meta.FileName}";
+            }
+            return result;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            result.Error = $"{ex.GetType().Name}: {link}";
+            return result;
+        }
+    }
+
+    /// <summary>Background loop for one copied link: checks every <paramref name="interval"/>.</summary>
+    public static async Task StartAutoUpdateLoopFromLink(
+        string link,
+        string targetDirectory,
+        string exeName,
+        TimeSpan interval,
+        Action<string>? onError = null,
+        CancellationToken ct = default)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var result = await CheckAndUpdateFromLinkAsync(link, targetDirectory, exeName, ct: ct).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(result.Error)) onError?.Invoke(result.Error);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                onError?.Invoke(ex.Message);
+            }
+            try { await Task.Delay(interval, ct).ConfigureAwait(false); } catch { break; }
+        }
+    }
+
+    private static Task DownloadAsync(UpdateFile file, string destination, Action<double>? progress, CancellationToken ct) =>
+        DownloadUrlAsync(file.DownloadUrl, destination, file.SizeBytes, progress, ct);
+
+    private static async Task DownloadUrlAsync(string url, string destination, long sizeBytes, Action<double>? progress, CancellationToken ct)
+    {
+        using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        var total = response.Content.Headers.ContentLength ?? file.SizeBytes;
+        var total = response.Content.Headers.ContentLength ?? sizeBytes;
         await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         await using var target = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
         var buffer = new byte[81920];

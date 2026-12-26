@@ -221,3 +221,35 @@ async def test_delete_app_and_admin_manifest_preview(client: AsyncClient) -> Non
 async def test_update_endpoints_require_admin(client: AsyncClient) -> None:
     res = await client.get("/api/admin/applications/x/releases")
     assert res.status_code == 401
+
+
+async def test_link_meta_for_one_link_updater(client: AsyncClient) -> None:
+    """The Copy link URL + /meta tells the loader the file name and hash."""
+    headers = await admin_headers(client)
+    app = await _create_app(client, headers)
+    payload = b"MZ one-link loader bytes"
+    sha = hashlib.sha256(payload).hexdigest()
+    up = await _upload(client, headers, app["app_id"], content=payload, file_name="Loader.exe")
+    assert up.status_code == 201, up.text
+    rid = up.json()["id"]
+
+    meta = await client.get(f"/api/sdk/updates/{rid}/download/meta")
+    assert meta.status_code == 200, meta.text
+    body = meta.json()
+    assert body["file_name"] == "Loader.exe"
+    assert body["sha256"] == sha
+    assert body["size_bytes"] == len(payload)
+    assert body["download_url"].endswith(f"/api/sdk/updates/{rid}/download")
+
+    # A link that points at a hidden release is not usable
+    await client.patch(f"/api/admin/releases/{rid}?is_published=false", headers=headers)
+    hidden = await client.get(f"/api/sdk/updates/{rid}/download/meta")
+    assert hidden.status_code == 404
+
+    # The plain link still downloads the exact bytes and counts the hit
+    await client.patch(f"/api/admin/releases/{rid}?is_published=true", headers=headers)
+    dl = await client.get(f"/api/sdk/updates/{rid}/download")
+    assert dl.status_code == 200
+    assert dl.content == payload
+    after = await client.get(f"/api/admin/applications/{app['app_id']}/releases", headers=headers)
+    assert after.json()[0]["download_count"] == 1

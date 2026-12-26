@@ -601,13 +601,10 @@ export async function listReleases(appId: string): Promise<ReleaseRecord[]> {
 
 export async function uploadRelease(
   appId: string,
-  input: { file: File; version: string; notes: string; bumpAppVersion: boolean },
+  input: { file: File },
 ): Promise<ReleaseRecord> {
   const form = new FormData();
   form.append("file", input.file, input.file.name);
-  form.append("version", input.version);
-  form.append("notes", input.notes);
-  form.append("bump_app_version", input.bumpAppVersion ? "true" : "false");
   const { text } = await adminFetchRaw(
     `/api/admin/applications/${encodeURIComponent(appId)}/releases`,
     { method: "POST", body: form },

@@ -10,6 +10,7 @@ handed out in the manifest of a verified session.
 """
 
 import hashlib
+import json
 import re
 from uuid import UUID
 
@@ -536,11 +537,35 @@ async def _evaluate_update(
     )
 
 
-@sdk_router.get("/sdk/updates/{release_id}/download")
-async def download_release(
+@sdk_router.get("/sdk/updates/{release_id}/download/meta")
+async def download_release_meta(
     release_id: str,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> Response:
+    """Metadata for one update link: file name, SHA-256 and the plain URL.
+
+    ``AkashUpdater.CheckAndUpdateFromLinkAsync`` calls this on
+    ``{copied link}/meta`` before downloading, so one copied link is all a
+    loader needs. 404 for unknown or hidden releases, same as the download.
+    """
+    release, _blob = await _published_release(db, release_id)
+    return Response(
+        content=json.dumps(
+            {
+                "file_name": release.file_name,
+                "sha256": release.sha256,
+                "size_bytes": release.size_bytes,
+                "content_type": release.content_type or "application/octet-stream",
+                "download_url": f"{_download_base(request)}/api/sdk/updates/{release.id}/download",
+            }
+        ),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store", "X-Update-Sha256": release.sha256},
+    )
+
+
+async def _published_release(db: AsyncSession, release_id: str) -> tuple[AppRelease, ReleaseBlob]:
     try:
         rid = UUID(release_id)
     except ValueError:
@@ -553,7 +578,17 @@ async def download_release(
     row = result.first()
     if row is None:
         raise HTTPException(status_code=404, detail="Release not found or not published")
-    release, blob = row
+    return row[0], row[1]
+
+
+@sdk_router.get("/sdk/updates/{release_id}/download")
+async def download_release(
+    release_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    # A browser that opened the "Copy link" URL ends in "/download" and gets
+    # the raw file, so the copied link works on its own.
+    release, blob = await _published_release(db, release_id)
     release.download_count = (release.download_count or 0) + 1
     await db.commit()
     # ASCII-safe Content-Disposition: the stored name is already sanitised.
