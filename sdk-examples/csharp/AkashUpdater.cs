@@ -245,12 +245,48 @@ public static class AkashUpdater
     }
 
     /// <summary>Metadata returned by <c>{link}/meta</c>.</summary>
-    private sealed class LinkMeta
+    public sealed class LinkMeta
     {
         [JsonPropertyName("file_name")] public string FileName { get; set; } = "";
         [JsonPropertyName("sha256")] public string Sha256 { get; set; } = "";
         [JsonPropertyName("size_bytes")] public long SizeBytes { get; set; }
         [JsonPropertyName("download_url")] public string DownloadUrl { get; set; } = "";
+    }
+
+    /// <summary>Read <c>{link}/meta</c>: file name, SHA-256 and size of the file behind the link.</summary>
+    public static async Task<LinkMeta> GetLinkMetaAsync(string link, CancellationToken ct = default)
+    {
+        var baseUrl = link.TrimEnd('/');
+        using var metaResponse = await Http.GetAsync(baseUrl + "/meta", ct).ConfigureAwait(false);
+        if (!metaResponse.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException($"link HTTP {(int)metaResponse.StatusCode}");
+        }
+        var meta = await metaResponse.Content.ReadFromJsonAsync<LinkMeta>(cancellationToken: ct).ConfigureAwait(false);
+        if (meta == null || string.IsNullOrWhiteSpace(meta.Sha256))
+        {
+            throw new InvalidDataException("invalid link metadata");
+        }
+        return meta;
+    }
+
+    /// <summary>Download the file behind the link to <paramref name="destination"/> with progress 0..1.</summary>
+    public static Task DownloadLinkAsync(
+        string link,
+        string destination,
+        long sizeBytes,
+        IProgress<string>? status = null,
+        CancellationToken ct = default)
+    {
+        var lastPercent = -1;
+        Action<double>? progress = p =>
+        {
+            var percent = (int)Math.Round(p * 100);
+            if (percent / 5 == lastPercent / 5) return;
+            lastPercent = percent;
+            status?.Report($"Downloading... {percent}%");
+        };
+        return DownloadUrlAsync(link.TrimEnd('/'), destination, sizeBytes, progress, ct);
     }
 
     /// <summary>
@@ -389,7 +425,8 @@ public static class AkashUpdater
     private static Task DownloadAsync(UpdateFile file, string destination, Action<double>? progress, CancellationToken ct) =>
         DownloadUrlAsync(file.DownloadUrl, destination, file.SizeBytes, progress, ct);
 
-    private static async Task DownloadUrlAsync(string url, string destination, long sizeBytes, Action<double>? progress, CancellationToken ct)
+    /// <summary>Download one URL to <paramref name="destination"/> with progress 0..1.</summary>
+    public static async Task DownloadUrlAsync(string url, string destination, long sizeBytes, Action<double>? progress, CancellationToken ct)
     {
         using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
@@ -416,7 +453,7 @@ public static class AkashUpdater
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    private static void TryDelete(string path)
+    public static void TryDelete(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); } catch { /* best effort */ }
     }
@@ -425,7 +462,7 @@ public static class AkashUpdater
     /// Start a fresh copy of the loader with "update" as the first argument so
     /// the new process knows it was restarted by the updater.
     /// </summary>
-    private static void RestartProcess(string exePath)
+    public static void RestartProcess(string exePath)
     {
         var psi = new ProcessStartInfo
         {
@@ -439,7 +476,7 @@ public static class AkashUpdater
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, uint dwFlags);
+    public static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, uint dwFlags);
 
-    private const uint MOVEFILE_REPLACE_EXISTING = 0x1;
+    public const uint MOVEFILE_REPLACE_EXISTING = 0x1;
 }

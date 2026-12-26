@@ -8,21 +8,28 @@
  * Loaders download the file straight from that link — no version numbers,
  * no manifest to configure.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Copy,
   FileUp,
+  Link2,
   Loader2,
   RefreshCw,
+  Save,
+  ShieldCheck,
   Trash2,
   UploadCloud,
+  X,
 } from "lucide-react";
 import {
   deleteRelease,
+  getLoaderLink,
   listApplications,
   listReleases,
+  setLoaderLink as saveLoaderLink,
   uploadRelease,
   type Application,
+  type LoaderLinkRecord,
   type ReleaseRecord,
 } from "@/lib/api";
 import { cn, copyToClipboard, formatDate } from "@/lib/utils";
@@ -58,9 +65,87 @@ export function UpdatesPanel({ activeApplicationId }: { activeApplicationId?: st
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Global loader link — the one file every application starts through.
+  const [loader, setLoader] = useState<LoaderLinkRecord | null>(null);
+  const [loaderInput, setLoaderInput] = useState("");
+  const [loaderLoading, setLoaderLoading] = useState(true);
+  const [loaderSaving, setLoaderSaving] = useState(false);
+  const [loaderError, setLoaderError] = useState<string | null>(null);
+  const [loaderCopied, setLoaderCopied] = useState(false);
+
   useEffect(() => {
     if (activeApplicationId) setSelectedAppId(activeApplicationId);
   }, [activeApplicationId]);
+
+  const loadLoaderLink = useCallback(async () => {
+    try {
+      const data = await getLoaderLink();
+      setLoader(data);
+      setLoaderInput(data.link ?? "");
+    } catch (err) {
+      toastError((err as Error).message || "Could not load the global loader link");
+    } finally {
+      setLoaderLoading(false);
+    }
+  }, [toastError]);
+
+  useEffect(() => {
+    void loadLoaderLink();
+  }, [loadLoaderLink]);
+
+  const handleSaveLoader = useCallback(async () => {
+    const trimmed = loaderInput.trim();
+    if (loaderSaving) return;
+    if (trimmed && !/^https?:\/\//i.test(trimmed)) {
+      setLoaderError("Link must start with http:// or https://");
+      return;
+    }
+    setLoaderSaving(true);
+    setLoaderError(null);
+    try {
+      const saved = await saveLoaderLink(trimmed || null);
+      setLoader(saved);
+      setLoaderInput(saved.link ?? "");
+      success(saved.link ? "Global loader link saved" : "Global loader link cleared");
+    } catch (err) {
+      const message = (err as Error).message || "Could not save the global loader link";
+      setLoaderError(message);
+      toastError(message);
+    } finally {
+      setLoaderSaving(false);
+    }
+  }, [loaderInput, loaderSaving, success, toastError]);
+
+  const handleClearLoader = useCallback(async () => {
+    if (loaderSaving) return;
+    setLoaderSaving(true);
+    setLoaderError(null);
+    try {
+      const saved = await saveLoaderLink(null);
+      setLoader(saved);
+      setLoaderInput("");
+      success("Global loader link cleared");
+    } catch (err) {
+      const message = (err as Error).message || "Could not clear the global loader link";
+      setLoaderError(message);
+      toastError(message);
+    } finally {
+      setLoaderSaving(false);
+    }
+  }, [loaderSaving, success, toastError]);
+
+  const handleCopyLoader = useCallback(async () => {
+    const link = loader?.link;
+    if (!link) return;
+    const ok = await copyToClipboard(link);
+    if (ok) {
+      setLoaderCopied(true);
+      success("Global loader link copied");
+      window.setTimeout(() => setLoaderCopied(false), 1800);
+    } else {
+      toastError("Could not copy — select and copy manually");
+    }
+  }, [loader?.link, success, toastError]);
 
   const loadApps = useCallback(async () => {
     try {
@@ -103,11 +188,11 @@ export function UpdatesPanel({ activeApplicationId }: { activeApplicationId?: st
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([loadApps(), loadReleases()]);
+      await Promise.all([loadApps(), loadReleases(), loadLoaderLink()]);
     } finally {
       setRefreshing(false);
     }
-  }, [loadApps, loadReleases]);
+  }, [loadApps, loadReleases, loadLoaderLink]);
 
   const pickFile = useCallback(
     (candidate: File | null) => {
@@ -138,13 +223,13 @@ export function UpdatesPanel({ activeApplicationId }: { activeApplicationId?: st
       success(`${created.file_name} uploaded (${formatBytes(created.size_bytes)})`);
       setFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
-      await loadReleases();
+      await Promise.all([loadReleases(), loadLoaderLink()]);
     } catch (err) {
       toastError((err as Error).message || "Upload failed");
     } finally {
       setUploading(false);
     }
-  }, [selectedAppId, file, uploading, success, toastError, loadReleases]);
+  }, [selectedAppId, file, uploading, success, toastError, loadReleases, loadLoaderLink]);
 
   const handleDelete = useCallback(
     async (release: ReleaseRecord) => {
@@ -179,6 +264,138 @@ export function UpdatesPanel({ activeApplicationId }: { activeApplicationId?: st
 
   return (
     <section className="flex flex-col gap-5">
+      {/* global loader link */}
+      <div className="glass card-hover reveal overflow-hidden rounded-2xl px-6 py-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand-2/30 bg-brand-2/12">
+              <Link2 className="h-4.5 w-4.5 text-brand-fg" />
+            </div>
+            <div>
+              <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-strong">
+                Global loader link
+                {loader?.link && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                      loader.is_published === false
+                        ? "border-amber-400/40 bg-amber-400/10 text-amber-600"
+                        : "border-emerald-2/40 bg-emerald-2/10 text-emerald-fg",
+                    )}
+                  >
+                    <ShieldCheck className="h-3 w-3" />
+                    {loader.is_published === false ? "Unpublished" : "Active"}
+                  </span>
+                )}
+              </h3>
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-3">
+                Every application — existing and future — starts through this one file. After the license check the
+                loader shows a loading screen, downloads this file (SHA-256 verified) and then runs the real app.
+                Uploading a new file automatically becomes the global link.
+              </p>
+            </div>
+          </div>
+
+          {loader?.app_count != null && (
+            <div className="shrink-0 rounded-xl border border-line bg-wash px-3.5 py-2 text-center">
+              <div className="text-base font-semibold text-ink-strong">{loader.app_count}</div>
+              <div className="text-[10px] uppercase tracking-[0.14em] text-ink-4">
+                app{loader.app_count === 1 ? "" : "s"}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {loaderLoading ? (
+          <div className="mt-4 flex items-center gap-2 text-xs text-ink-4">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading loader link…
+          </div>
+        ) : (
+          <>
+            <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <label className="sr-only" htmlFor="updates-loader-link">
+                Global loader link
+              </label>
+              <input
+                id="updates-loader-link"
+                type="url"
+                value={loaderInput}
+                onChange={(event) => {
+                  setLoaderInput(event.target.value);
+                  if (loaderError) setLoaderError(null);
+                }}
+                placeholder="https://your-api.onrender.com/api/sdk/updates/…/download"
+                spellCheck={false}
+                className="w-full flex-1 rounded-lg border border-line-strong bg-wash px-3 py-2 text-xs text-ink-strong outline-none placeholder:text-ink-4 focus:border-brand-2/50"
+              />
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleSaveLoader()}
+                  disabled={loaderSaving || loaderInput.trim() === (loader?.link ?? "")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-brand-2/40 bg-brand-2/15 px-3.5 py-2 text-xs font-semibold text-brand-fg transition hover:bg-brand-2/25 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {loaderSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyLoader()}
+                  disabled={!loader?.link}
+                  title={loader?.link ?? ""}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50",
+                    loaderCopied
+                      ? "border-emerald-2/40 bg-emerald-2/10 text-emerald-fg"
+                      : "border-line-strong bg-wash text-ink-3 hover:border-brand-2/40 hover:text-brand-fg",
+                  )}
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {loaderCopied ? "Copied" : "Copy"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleClearLoader()}
+                  disabled={loaderSaving || !loader?.link}
+                  title="Clear the global loader link"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-wash px-3 py-2 text-xs font-semibold text-ink-3 transition hover:border-red-400/50 hover:text-red-fg disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            {loaderError && (
+              <p className="mt-2 text-[11px] font-medium text-red-fg">{loaderError}</p>
+            )}
+
+            {loader?.link ? (
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-line bg-wash px-3.5 py-2.5 text-[10px] text-ink-4">
+                <span className="inline-flex items-center gap-1 font-semibold text-ink-3">
+                  <Link2 className="h-3 w-3" />
+                  {loader.file_name ?? "Loader file"}
+                </span>
+                {loader.version && <span>v{loader.version}</span>}
+                {loader.size_bytes != null && <span>{formatBytes(loader.size_bytes)}</span>}
+                {loader.sha256 && (
+                  <span className="font-mono" title={loader.sha256}>
+                    sha256 {loader.sha256.slice(0, 12)}…
+                  </span>
+                )}
+                {loader.updated_at && <span>updated {formatDate(loader.updated_at)}</span>}
+                <code className="w-full break-all font-mono text-[10px] text-ink-3">{loader.link}</code>
+              </div>
+            ) : (
+              <p className="mt-3 text-[11px] text-ink-4">
+                No global loader link set yet. Paste a download link above, or upload the loader file under a
+                workspace — it is remembered automatically.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+
       {/* header */}
       <div className="glass card-hover reveal overflow-hidden rounded-2xl px-6 py-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

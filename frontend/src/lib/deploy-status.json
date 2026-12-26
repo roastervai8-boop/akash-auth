@@ -1,19 +1,19 @@
 ﻿{
-    "generated_at":  "2026-12-26T15:54:08.7776901Z",
+    "generated_at":  "2026-12-26T18:51:03.6403164Z",
     "github":  {
-                   "version":  "2.19.1",
-                   "deployed_at":  "2026-12-26T15:47:25Z",
-                   "sha":  "7e83b0f",
-                   "message":  "v2.19.1: run alembic upgrade before create_all so a behind stamp can advance"
+                   "version":  "2.20.0",
+                   "deployed_at":  "2026-12-26T16:18:45Z",
+                   "sha":  "5c42d3d",
+                   "message":  "v2.20.0: one-link update - simple Updates panel (files + Copy link), /download/meta, AkashUpdater.CheckAndUpdateFromLinkAsync"
                },
     "netlify":  {
-                    "version":  "2.19.2",
-                    "deployed_at":  "2026-12-26T15:47:12.887Z",
-                    "deploy_id":  "6b2fe17702f023139fdd014d"
+                    "version":  "2.21.0",
+                    "deployed_at":  "2026-12-26T18:21:37.971Z",
+                    "deploy_id":  "6b3005ab14ca7f306713fcf5"
                 },
     "render":  {
-                   "version":  "2.19.1",
-                   "deployed_at":  "2026-12-26T15:54:08.7776901Z",
+                   "version":  "2.20.0",
+                   "deployed_at":  "2026-12-26T18:51:03.6403164Z",
                    "online":  true,
                    "url":  "https://akash-auth-api.onrender.com"
                }

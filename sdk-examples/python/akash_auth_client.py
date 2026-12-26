@@ -43,6 +43,7 @@ class AuthResult:
     heartbeat_interval_sec: int
     expires_at: str
     variables: dict[str, str]
+    loader_link: str = ""
 
     @classmethod
     def from_response(cls, payload: dict[str, Any]) -> "AuthResult":
@@ -56,6 +57,7 @@ class AuthResult:
             heartbeat_interval_sec=int(payload.get("heartbeat_interval_sec", 30)),
             expires_at=str(payload["expires_at"]),
             variables=dict(payload.get("variables") or {}),
+            loader_link=str(payload.get("loader_link") or ""),
         )
 
 

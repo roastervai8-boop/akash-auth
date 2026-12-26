@@ -444,6 +444,7 @@ class AppVerifyResponse(BaseModel):
     required_version: str | None = None
     update_url: str | None = None
     update_manifest_url: str | None = None
+    loader_link: str | None = None
     heartbeat_interval_sec: int | None = None
     signing_public_key: str | None = None
     server_time: int | None = None
@@ -480,6 +481,9 @@ class UserAuthResponse(BaseModel):
     signature: str | None = None
     variables: dict[str, str] = Field(default_factory=dict)
     reason: str = "AUTH_OK"
+    # Global loader link (Workspace -> Updates). The client starts the loader
+    # after a successful login, so the login response carries it too.
+    loader_link: str | None = None
 
 
 class SessionValidateRequest(BaseModel):
@@ -649,11 +653,41 @@ class UpdateFileStatus(BaseModel):
     pinned: bool = True
 
 
+class LoaderLinkOut(BaseModel):
+    """Global loader link — every application starts through this one EXE."""
+
+    link: str | None = None
+    release_id: str | None = None
+    file_name: str | None = None
+    version: str | None = None
+    sha256: str | None = None
+    size_bytes: int | None = None
+    is_published: bool | None = None
+    updated_at: datetime | None = None
+    api_url: str | None = None
+    app_count: int = 0
+
+
+class LoaderLinkUpdate(BaseModel):
+    link: str | None = Field(default=None, max_length=500)
+
+
+class LoaderInfoOut(BaseModel):
+    """What the generated integrations bake in: the link + loader settings."""
+
+    link: str | None = None
+    file_name: str = "AkashLoader.exe"
+    api_url: str | None = None
+    check_interval_min: int = 10
+    version: str | None = None
+
+
 class UpdateManifestResponse(BaseModel):
     app_id: str
     app_name: str | None = None
     app_version: str
     update_url: str | None = None
+    loader: LoaderInfoOut | None = None
     public_key: str | None = None
     generated_at: datetime
     files: list[UpdateFileStatus] = Field(default_factory=list)

@@ -1580,6 +1580,12 @@ async def generate_page_builder(
     api_url = settings.public_api_url.rstrip("/")
     pub_key = derive_signing_public_key_hex(app.app_id)
 
+    # The one global loader link every application starts through. A generated
+    # pack always carries it, so the client goes gate -> loader -> real EXE.
+    from app.loader_link import loader_link_payload
+
+    loader_link = (await loader_link_payload(db)).get("link") or ""
+
     prompt: str | None = None
     snippets: list[PageBuilderSnippet] = []
     if payload.mode in ("prompt", "both"):
@@ -1591,6 +1597,7 @@ async def generate_page_builder(
             version=app.version,
             pub_key=pub_key,
             feature=payload.feature or "",
+            loader_link=loader_link,
         )
     if payload.mode in ("manual", "both"):
         snippets = [
@@ -1601,6 +1608,7 @@ async def generate_page_builder(
                 app_id=app.app_id,
                 version=app.version,
                 pub_key=pub_key,
+                loader_link=loader_link,
             )
         ]
 

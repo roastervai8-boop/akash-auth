@@ -85,6 +85,20 @@ export interface ReleaseRecord {
   updated_at: string | null;
 }
 
+/** The one global loader link every application starts through. */
+export interface LoaderLinkRecord {
+  link: string | null;
+  release_id: string | null;
+  file_name: string | null;
+  version: string | null;
+  sha256: string | null;
+  size_bytes: number | null;
+  is_published: boolean | null;
+  updated_at: string | null;
+  api_url: string | null;
+  app_count: number;
+}
+
 export interface UpdateManifestPreview {
   app_id: string;
   app_name: string | null;
@@ -637,6 +651,18 @@ export async function getUpdateManifestPreview(appId: string): Promise<UpdateMan
   return apiFetch<UpdateManifestPreview>(
     `/api/admin/applications/${encodeURIComponent(appId)}/update-manifest`,
   );
+}
+
+/** Global loader link: the one EXE every application starts through. */
+export async function getLoaderLink(): Promise<LoaderLinkRecord> {
+  return apiFetch<LoaderLinkRecord>("/api/admin/updates/loader-link");
+}
+
+export async function setLoaderLink(link: string | null): Promise<LoaderLinkRecord> {
+  return apiFetch<LoaderLinkRecord>("/api/admin/updates/loader-link", {
+    method: "PUT",
+    body: JSON.stringify({ link }),
+  });
 }
 
 export async function deleteApplication(appId: string): Promise<void> {

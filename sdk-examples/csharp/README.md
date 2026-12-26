@@ -45,3 +45,17 @@ How the one-link update works:
 ### Manifest mode (optional, for many files at once)
 
 If you would rather keep one manifest URL per application, the older API is still there: `GET /api/sdk/updates/manifest?app_id=...` returns the newest published file per file name, and `CheckAndUpdateAsync` / `StartAutoUpdateLoop` take `apiUrl` + `appId` exactly as before. Admin-side `PATCH /api/admin/releases/{id}?is_published=...&is_active=...` (hide / pin) and `GET /api/admin/applications/{app_id}/update-manifest` remain available for scripts.
+
+## Global loader (`AkashLauncher.cs` + `AkashLoaderApp.cs`)
+
+Every application starts through **the loader** after the license gate passed: the loader shows the loading screen, downloads the file behind the **one global link** (Workspace -> Updates -> **Global loader link**) when its SHA-256 changed, verifies it and then runs the real EXE.
+
+The generated `AkashMainGate.cs` calls `AkashLoader.StartAsync(...)` after `UnlockAsync` returns `Ok`, so the gate -> loader -> real EXE order is already wired in the snippet pack.
+
+- `AkashLauncher.cs` — `AkashLoader.StartAsync` (stub side) and `AkashLoader.ExecLoaderAsync` (loader side); ships in the same project as `AkashUpdater.cs`.
+- `AkashLoaderApp.cs` — the tiny `AkashLoader.exe` entry point. Build it once, gzip it and add it to each app as the embedded resource `AkashLoaderPayload.gz` (EmbeddedResource, `LogicalName` unchanged). The C++ integration instead places `AkashLoader.exe` next to the app EXE.
+- `AkashLoader.PayloadResource` can be overridden with the `payloadResource` argument of `StartAsync` (the gate passes `AkashLoaderPayload.gz`).
+
+Files on disk: `%LOCALAPPDATA%\AkashLoader\loader\AkashLoader.exe` (extracted loader), `%LOCALAPPDATA%\AkashLoader\files\AkashReal.exe` (the file behind the link, verified by SHA-256 on every check). The link is checked every 10 minutes while the app runs; a new upload lands as `AkashReal.exe.next` while the app is running and is promoted on the next start.
+
+The global link is also served at `GET /api/sdk/updates/loader` (and `loader_link` in `/api/sdk/apps/verify` + `/api/sdk/auth/login`), so an app generated before the link was set still finds it at runtime.

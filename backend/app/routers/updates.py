@@ -26,13 +26,20 @@ from fastapi import (
     status,
 )
 from fastapi.responses import Response
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_audit
 from app.config import settings
 from app.db import get_db
 from app.deps import require_admin
+from app.loader_link import (
+    loader_api_url,
+    loader_link_payload,
+    release_summary,
+    remember_link_for_release,
+    set_loader_link_row,
+)
 from app.models import (
     Admin,
     AppRelease,
@@ -42,6 +49,9 @@ from app.models import (
     SessionStatus,
 )
 from app.schemas import (
+    LoaderInfoOut,
+    LoaderLinkOut,
+    LoaderLinkUpdate,
     MessageResponse,
     ReleaseOut,
     UpdateCheckRequest,
@@ -287,8 +297,26 @@ async def upload_release(
         request=request,
         admin_id=admin.id,
     )
+    await db.flush()
+    # The link the panel is about to offer ("Copy link") is the global loader
+    # link from now on, so every application — existing and future — starts
+    # through this file without the admin pasting anything.
+    link = f"{_download_base(request)}/api/sdk/updates/{release.id}/download"
+    if await remember_link_for_release(db, link):
+        changes["loader_link"] = link
     await db.commit()
     await db.refresh(release)
+    if changes.get("loader_link"):
+        await log_audit(
+            db,
+            action="loader.link",
+            target_type="application",
+            target_id=app.app_id,
+            details={"link": changes["loader_link"], "source": "upload"},
+            request=request,
+            admin_id=admin.id,
+        )
+        await db.commit()
     return release_to_out(release, app)
 
 
@@ -436,10 +464,92 @@ async def _build_manifest(
         app_name=app.name,
         app_version=app.version,
         update_url=app.update_url,
+        loader=await _loader_info(db),
         public_key=derive_signing_public_key_hex(app.app_id),
         generated_at=utcnow(),
         files=files,
     )
+
+
+async def _loader_info(db: AsyncSession) -> LoaderInfoOut:
+    """Global loader settings, shared by every application."""
+    payload = await loader_link_payload(db)
+    return LoaderInfoOut(
+        link=payload["link"],
+        file_name=payload["file_name"],
+        api_url=loader_api_url(),
+    )
+
+
+async def _loader_link_out(db: AsyncSession, request: Request) -> LoaderLinkOut:
+    payload = await loader_link_payload(db)
+    summary: dict = {}
+    if payload["release_id"]:
+        release = await db.get(AppRelease, UUID(payload["release_id"]))
+        if release is not None:
+            summary = release_summary(release)
+    app_count = (await db.execute(select(func.count(Application.id)))).scalar_one()
+    return LoaderLinkOut(
+        link=payload["link"],
+        release_id=payload["release_id"],
+        file_name=summary.get("file_name") or payload["file_name"],
+        version=summary.get("version"),
+        sha256=summary.get("sha256"),
+        size_bytes=summary.get("size_bytes"),
+        is_published=summary.get("is_published", None),
+        updated_at=summary.get("updated_at"),
+        api_url=loader_api_url(),
+        app_count=int(app_count or 0),
+    )
+
+
+@admin_router.get("/updates/loader-link", response_model=LoaderLinkOut)
+async def admin_get_loader_link(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> LoaderLinkOut:
+    """The global loader link shown in Workspace -> Updates."""
+    return await _loader_link_out(db, request)
+
+
+@admin_router.put("/updates/loader-link", response_model=LoaderLinkOut)
+async def admin_set_loader_link(
+    payload: LoaderLinkUpdate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: Admin = Depends(require_admin),
+) -> LoaderLinkOut:
+    """Set (or clear) the one link every application starts through."""
+    previous = (await loader_link_payload(db))["link"]
+    cleaned = await set_loader_link_row(db, payload.link, admin)
+    await log_audit(
+        db,
+        action="loader.link",
+        target_type="application",
+        target_id="-",
+        details={"from": previous, "to": cleaned, "source": "admin"},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return await _loader_link_out(db, request)
+
+
+@sdk_router.get("/sdk/updates/loader", response_model=LoaderLinkOut)
+async def sdk_loader_link(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> LoaderLinkOut:
+    """Public: the link a generated launcher fetches at runtime.
+
+    Unknown link -> 404 ``LOADER_LINK_MISSING`` so the launcher keeps trying
+    later; a hidden (unpublished) release is treated the same way.
+    """
+    out = await _loader_link_out(db, request)
+    if not out.link or not out.release_id or out.is_published is False:
+        raise HTTPException(status_code=404, detail="LOADER_LINK_MISSING")
+    return out
 
 
 @admin_router.post("/updates/check", response_model=UpdateCheckResponse)

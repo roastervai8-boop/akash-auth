@@ -406,6 +406,25 @@ class AppRelease(Base):
     )
 
 
+class KeyValue(Base):
+    """Tiny global key -> value store for settings that are not tied to an admin.
+
+    Used by the global loader link (``loader.download_link``): one link every
+    application of the platform starts through, existing and future ones.
+    """
+
+    __tablename__ = "key_values"
+
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    value: Mapped[str] = mapped_column(String(2000), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 class RevokedToken(Base):
     """Durable access-token blacklist.
 
@@ -435,6 +454,7 @@ __all__ = [
     "Session",
     "AuditLog",
     "Reseller",
+    "KeyValue",
     "RevokedToken",
     "AppRelease",
     "ReleaseBlob",

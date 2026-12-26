@@ -9,6 +9,7 @@ from app.audit import log_audit, mask_key, user_agent
 from app.config import settings
 from app.db import database_reachable, get_db
 from app.keyguard import cooldown_seconds, record_failure, record_success
+from app.loader_link import loader_link_payload
 from app.models import Session, SessionStatus
 from app.schemas import (
     AppVerifyRequest,
@@ -316,6 +317,9 @@ async def verify_app(
             heartbeat_interval_sec=app.heartbeat_interval_sec,
             reason=version_error,
         )
+    # The global loader link: one EXE every application starts through.
+    # ``None`` when the admin has not set one yet.
+    loader = await loader_link_payload(db)
     return _app_verify_response(
         payload,
         valid=True,
@@ -326,6 +330,7 @@ async def verify_app(
         required_version=app.version,
         update_url=app.update_url,
         update_manifest_url=f"{settings.public_api_url.rstrip('/')}/api/sdk/updates/manifest?app_id={app.app_id}",
+        loader_link=loader["link"],
         heartbeat_interval_sec=app.heartbeat_interval_sec,
         signing_public_key=derive_signing_public_key_hex(app.app_id),
         reason="OK",
@@ -518,6 +523,7 @@ async def user_login(
         status="AUTH_OK",
     )
     signature = sign_auth_payload(result.application.app_id, message)
+    loader = await loader_link_payload(db)
 
     return UserAuthResponse(
         session_token=token,
@@ -532,6 +538,7 @@ async def user_login(
         nonce=nonce or None,
         signature=signature,
         variables=variables,
+        loader_link=loader["link"],
     )
 
 

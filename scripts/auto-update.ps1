@@ -19,6 +19,24 @@ Set-Location $Root
 $NodeRoot = "$env:LOCALAPPDATA\akash-tools\node-v26.15.1-win-x64"
 if (Test-Path $NodeRoot) { $env:Path = "$NodeRoot;$env:APPDATA\npm;$env:Path" }
 $GitBash = "$env:LOCALAPPDATA\Programs\WorkBuddyAI\versions\5.12.5\resources\vendor\PortableGit\bin\bash.exe"
+if (-not (Test-Path $GitBash)) {
+  $found = Get-ChildItem "$env:LOCALAPPDATA\Programs\WorkBuddyAI\versions" -Directory -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending |
+    ForEach-Object { Join-Path $_.FullName "resources\vendor\PortableGit\bin\bash.exe" } |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($found) { $GitBash = $found }
+}
+# Windows has no git on PATH by default in this session: the desktop shipping
+# with git (or Git for Windows) provides it.
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+  foreach ($candidate in @(
+      "$env:LOCALAPPDATA\Programs\WorkBuddyAI\versions\5.13.4\resources\vendor\PortableGit\cmd",
+      "$env:LOCALAPPDATA\Programs\WorkBuddyAI\versions\5.13.4\resources\vendor\PortableGit\bin",
+      "C:\Program Files\Git\cmd",
+      "C:\Program Files\Git\bin")) {
+    if (Test-Path (Join-Path $candidate "git.exe")) { $env:Path = "$candidate;$env:Path"; break }
+  }
+}
 
 # --- load scripts\deploy.env ----------------------------------------------
 $cfg = @{}
@@ -188,8 +206,29 @@ if (-not $SkipDeploy) {
 # == 3. git push ===========================================================
 if (-not $SkipPush) {
   Step "3/5 git push -> triggers Netlify build"
-  if (-not (Test-Path $GitBash)) { Warn "portable bash not found; skipping push"; }
-  else {
+  if ($ghToken) {
+    $remote = "https://$ghToken@github.com/$ghOwner/$ghRepo.git"
+    try {
+      $env:GIT_ASKPASS = "echo"
+      $env:GIT_TERMINAL_PROMPT = "0"
+      git -c core.quotepath=false add -A
+      git -c core.quotepath=false commit -m "auto: v$version" -q 2>$null
+      if ($LASTEXITCODE -ne 0) { Warn "nothing new to commit (or commit failed)" }
+      $pushOut = & git push $remote $ghBranch 2>&1 | Out-String
+      if ($LASTEXITCODE -eq 0) {
+        Ok "pushed to $ghOwner/$ghRepo`:$ghBranch"
+        $report.steps.push = "ok"
+      } else {
+        Warn "git push failed: $($pushOut.Trim())"
+        $report.steps.push = "failed"
+      }
+    } catch {
+      Warn "git push failed: $($_.Exception.Message)"
+      $report.steps.push = "failed"
+    }
+  } elseif (-not (Test-Path $GitBash)) {
+    Warn "GITHUB_TOKEN missing and portable bash not found; skipping push"
+  } else {
     $remote = "https://$ghToken@github.com/$ghOwner/$ghRepo.git"
     $script = @"
 cd '$($Root -replace '\\','/')' 2>/dev/null || cd '/c/Users/AKASH/Desktop/keyauth by akash'

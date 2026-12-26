@@ -144,7 +144,7 @@ async def test_status_reports_the_expected_migration(client: AsyncClient, monkey
     _stub_github(monkeypatch, [HEAD_COMMIT])
     data = (await client.get("/api/status")).json()
 
-    assert data["migrations"]["expected"] == "0009_update_releases"
+    assert data["migrations"]["expected"] == "0010_key_values"
     assert data["migrations"]["expected"] == status_router._expected_revision()
     # this database was built by create_all, so nothing is stamped and the
     # panel has to be told the schema is not confirmed rather than shown as ok

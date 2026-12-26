@@ -230,7 +230,396 @@ def pack_expiry() -> int:
 # ---------------------------------------------------------------------------
 
 
-def _snippets_cpp(api_url: str, app_id: str, version: str, pub_key: str) -> list[dict[str, str]]:
+# ---------------------------------------------------------------------------
+# Global loader (launcher)
+# ---------------------------------------------------------------------------
+#
+# Every generated integration starts the real program through ONE small
+# launcher instead of running the main window itself. The admin keeps a single
+# download link in Workspace -> Updates ("Global loader link"); the launcher
+# shows a loader, downloads the file behind that link (first run) or updates
+# it when the link's file changed (every later run), verifies the SHA-256 and
+# then runs the real EXE. Publishing a new file therefore updates every
+# application that starts through the loader — no rebuild, no re-paste.
+
+LOADER_INTERVAL_MIN = 10
+LOADER_EXE_NAME = "AkashLoader.exe"
+
+# The manager in sdk-examples/csharp/AkashLauncher.cs. stdlib only (netstandard
+# 2.0 / .NET Framework 4.x / .NET 6+), so it drops into WinForms, WPF and
+# console projects alike.
+LOADER_LAUNCHER_CS = """// AKASH AUTH - loader manager (sdk-examples/csharp/AkashLauncher.cs)
+// Drops into any C# project: netstandard2.0, .NET Framework 4.8, .NET 6+.
+// Needs AkashUpdater.cs in the same project.
+//
+// Two entry points:
+//   AkashLoader.StartAsync(link, loaderApiUrl)
+//       Call AFTER the license gate passed. First run: installs the embedded
+//       loader (AkashLoader.exe), asks [link]/meta, downloads the file behind
+//       the link when its SHA-256 changed (first run = always), verifies the
+//       hash, starts AkashLoader.exe and exits this process. The loader then
+//       runs the real EXE and keeps it in sync.
+//   AkashLoader.ExecLoaderAsync(args)
+//       What AkashLoader.exe does: reads the link's meta, keeps the real EXE
+//       on disk up to date (checking every N minutes while it runs), and
+//       starts it. A new upload is picked up on the next start.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net.Http;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Akash.Auth;
+
+public static class AkashLoader
+{
+    public const string EnvironmentFlag = "AKASH_LOADER";
+    public const string PayloadResource = "AkashLoaderPayload.gz";
+    public const string LoaderFileName = "AkashLoader.exe";
+    public const string RealFileName = "AkashReal.exe";
+
+    public sealed class StartResult
+    {
+        public bool Started { get; set; }
+        public string? Error { get; set; }
+        public string? Link { get; set; }
+    }
+
+    public static bool IsRunningInLoader =>
+        string.Equals(Environment.GetEnvironmentVariable(EnvironmentFlag), "1", StringComparison.Ordinal);
+
+    public static string RootDirectory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AkashLoader");
+
+    public static string FilesDirectory => Path.Combine(RootDirectory, "files");
+    public static string RealExePath => Path.Combine(FilesDirectory, RealFileName);
+
+    /// <summary>Call after the license gate passed. Exits the stub on success.</summary>
+    public static async Task<StartResult> StartAsync(
+        string? link = null,
+        string? loaderApiUrl = null,
+        int intervalMinutes = 10,
+        IProgress<string>? status = null,
+        string? payloadResource = null)
+    {
+        try
+        {
+            if (IsRunningInLoader) return new StartResult { Started = true, Link = link };
+
+            var baseUrl = (loaderApiUrl ?? "").Trim().TrimEnd('/');
+            if (string.IsNullOrWhiteSpace(link) && baseUrl.Length > 0)
+            {
+                status?.Report("Looking up the loader...");
+                link = await FetchLinkFromServerAsync(baseUrl).ConfigureAwait(false);
+            }
+            link = (link ?? "").Trim().TrimEnd('/');
+            if (link.Length == 0)
+            {
+                return new StartResult
+                {
+                    Started = false,
+                    Error = "No loader link is set. Add one in Workspace -> Updates.",
+                };
+            }
+
+            EnsureLoaderInstalled(payloadResource);
+            Directory.CreateDirectory(FilesDirectory);
+
+            var meta = await AkashUpdater.GetLinkMetaAsync(link).ConfigureAwait(false);
+            var real = RealExePath;
+            if (!File.Exists(real) || !Same(await AkashUpdater.Sha256HexAsync(real).ConfigureAwait(false), meta.Sha256))
+            {
+                status?.Report("Downloading...");
+                var temp = real + ".new";
+                AkashUpdater.TryDelete(temp);
+                await AkashUpdater.DownloadLinkAsync(link, temp, meta.SizeBytes, status).ConfigureAwait(false);
+                if (!Same(await AkashUpdater.Sha256HexAsync(temp).ConfigureAwait(false), meta.Sha256))
+                {
+                    AkashUpdater.TryDelete(temp);
+                    return new StartResult { Started = false, Error = "Download corrupted (SHA-256 mismatch). Please try again." };
+                }
+                if (!Swap(real, temp))
+                {
+                    AkashUpdater.TryDelete(temp);
+                    return new StartResult { Started = false, Error = "The application file is in use. Close the app and try again." };
+                }
+            }
+
+            var loaderExe = Path.Combine(RootDirectory, "loader", LoaderFileName);
+            var args = "--link \\"" + link + "\\" --dir \\"" + FilesDirectory + "\\" --interval " + Math.Max(1, intervalMinutes);
+            var psi = new ProcessStartInfo
+            {
+                FileName = loaderExe,
+                Arguments = args,
+                UseShellExecute = false,
+                WorkingDirectory = Path.GetDirectoryName(loaderExe) ?? RootDirectory,
+            };
+            Process.Start(psi);
+            Environment.Exit(0);
+            return new StartResult { Started = true, Link = link };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+            return new StartResult { Started = false, Error = ex.GetType().Name + ": " + ex.Message };
+        }
+    }
+
+    /// <summary>The AkashLoader.exe boot: real EXE on top, link kept in sync.</summary>
+    public static async Task<int> ExecLoaderAsync(string[] args)
+    {
+        Environment.SetEnvironmentVariable(EnvironmentFlag, "1");
+        var link = ArgValue(args, "--link") ?? "";
+        var dir = ArgValue(args, "--dir") ?? FilesDirectory;
+        var interval = int.TryParse(ArgValue(args, "--interval"), out var parsed) ? Math.Max(1, parsed) : 10;
+        CleanupOld();
+        try
+        {
+            await SyncAsync(link, dir, null).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Tekst.Fail("Unable to reach the update server." + Environment.NewLine + ex.Message);
+            return 1;
+        }
+
+        var real = Path.Combine(dir, RealFileName);
+        // A verified copy left behind by a previous run (the EXE was busy then)
+        // is promoted before the real EXE starts.
+        PromoteNext(real, Path.Combine(dir, RealFileName + ".next"));
+        if (!File.Exists(real))
+        {
+            Tekst.Fail("The application file is missing.");
+            return 1;
+        }
+
+        // Keep the link in sync while the application runs. A new upload is
+        // downloaded next to the real EXE; the next start picks it up (a
+        // running EXE cannot be replaced on Windows).
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromMinutes(interval)).ConfigureAwait(false);
+                try { await SyncAsync(link, dir, null).ConfigureAwait(false); } catch { }
+            }
+        });
+
+        var boot = new ProcessStartInfo
+        {
+            FileName = real,
+            Arguments = ArgTail(args, "--link", true),
+            UseShellExecute = false,
+            WorkingDirectory = dir,
+        };
+        Process.Start(boot);
+        return 0;
+    }
+
+    /// <summary>Make sure <paramref name="dir"/>/AkashReal.exe matches the link.</summary>
+    public static async Task<bool> SyncAsync(string link, string dir, IProgress<string>? status)
+    {
+        if (string.IsNullOrWhiteSpace(link)) return false;
+        var meta = await AkashUpdater.GetLinkMetaAsync(link.TrimEnd('/')).ConfigureAwait(false);
+        Directory.CreateDirectory(dir);
+        var real = Path.Combine(dir, RealFileName);
+        var want = meta.Sha256.ToLowerInvariant();
+        if (File.Exists(real) && Same(await AkashUpdater.Sha256HexAsync(real).ConfigureAwait(false), want))
+            return false;
+
+        // The real EXE may be running; download next to it and swap if free.
+        var fresh = real + ".new";
+        status?.Report("Downloading...");
+        await AkashUpdater.DownloadLinkAsync(link, fresh, meta.SizeBytes, status).ConfigureAwait(false);
+        if (!Same(await AkashUpdater.Sha256HexAsync(fresh).ConfigureAwait(false), want))
+        {
+            AkashUpdater.TryDelete(fresh);
+            throw new InvalidDataException("Update corrupted (SHA-256 mismatch)");
+        }
+
+        if (!Same(await AkashUpdater.Sha256HexAsync(real).ConfigureAwait(false), want))
+        {
+            if (!Swap(real, fresh))
+            {
+                // Locked by the running EXE: keep the verified copy as .next;
+                // the next start promotes it.
+                var next = real + ".next";
+                AkashUpdater.TryDelete(next);
+                try { File.Move(fresh, next); } catch { /* next start retries */ }
+                return true;
+            }
+        }
+        else
+        {
+            AkashUpdater.TryDelete(fresh);
+        }
+        return true;
+    }
+
+    /// <summary>Promote a staged .next file when the target is free.</summary>
+    private static void PromoteNext(string target, string next)
+    {
+        try
+        {
+            if (!File.Exists(next)) return;
+            if (Swap(target, next)) AkashUpdater.TryDelete(next);
+        }
+        catch { /* try again next start */ }
+    }
+
+    /// <summary>Replace <paramref name="target"/> with <paramref name="fresh"/>.</summary>
+    private static bool Swap(string target, string fresh)
+    {
+        try
+        {
+            if (File.Exists(target))
+            {
+                var old = target + ".old";
+                AkashUpdater.TryDelete(old);
+                try { File.Move(target, old); }
+                catch (IOException)
+                {
+                    if (!AkashUpdater.MoveFileEx(target, old, AkashUpdater.MOVEFILE_REPLACE_EXISTING))
+                        return false;
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    if (!AkashUpdater.MoveFileEx(target, old, AkashUpdater.MOVEFILE_REPLACE_EXISTING))
+                        return false;
+                }
+            }
+            File.Move(fresh, target);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool Same(string a, string b) =>
+        string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private static string? ArgValue(string[] args, string name)
+    {
+        for (var i = 0; i + 1 < args.Length; i++)
+            if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase)) return args[i + 1];
+        return null;
+    }
+
+    /// <summary>All arguments after the loader flags, forwarded to the real EXE.</summary>
+    private static string ArgTail(string[] args, string loaderFlag, bool keepOther)
+    {
+        var pass = new List<string>();
+        for (var i = 0; i < args.Length; i++)
+        {
+            var a = args[i];
+            if (string.Equals(a, "--link", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--dir", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--interval", StringComparison.OrdinalIgnoreCase))
+            {
+                i++;
+                continue;
+            }
+            if (string.Equals(a, loaderFlag, StringComparison.OrdinalIgnoreCase)) continue;
+            pass.Add("\"" + a.Replace("\"", "\\\"") + "\"");
+        }
+        return keepOther ? string.Join(" ", pass) : "";
+    }
+
+    private static async Task<string?> FetchLinkFromServerAsync(string loaderApiUrl)
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            using var res = await http.GetAsync(loaderApiUrl + "/loader").ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode) return null;
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync().ConfigureAwait(false));
+            if (doc.RootElement.TryGetProperty("link", out var el)) return el.GetString();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { }
+        return null;
+    }
+
+    /// <summary>Extract the embedded AkashLoader.exe payload next to the stub's data.</summary>
+    public static void EnsureLoaderInstalled(string? payloadResource = null)
+    {
+        var resource = string.IsNullOrWhiteSpace(payloadResource) ? PayloadResource : payloadResource!;
+        var loaderDir = Path.Combine(RootDirectory, "loader");
+        var loaderExe = Path.Combine(loaderDir, LoaderFileName);
+        if (File.Exists(loaderExe)) return;
+        var asm = Assembly.GetExecutingAssembly();
+        using var stream = asm.GetManifestResourceStream(resource);
+        if (stream == null) throw new InvalidOperationException("loader payload missing: " + resource);
+        Directory.CreateDirectory(loaderDir);
+        var temp = loaderExe + ".new";
+        using (var gz = new GZipStream(stream, CompressionMode.Decompress))
+        using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            gz.CopyTo(fs);
+        }
+        if (File.Exists(loaderExe)) File.Delete(loaderExe);
+        File.Move(temp, loaderExe);
+    }
+
+    public static void CleanupOld()
+    {
+        try
+        {
+            if (!Directory.Exists(RootDirectory)) return;
+            foreach (var f in Directory.GetFiles(RootDirectory, "*.old"))
+                TryDelete(f);
+        }
+        catch { }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
+    }
+}
+
+/// <summary>Tiny fail dialog for the loader boot.</summary>
+internal static class Tekst
+{
+    public static void Fail(string message)
+    {
+        try
+        {
+            System.Windows.Forms.MessageBox.Show(message, "AKASH LOADER",
+                System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
+        }
+        catch
+        {
+            // No WinForms in this host (console app): fall back to the console.
+            try { Console.Error.WriteLine("AKASH LOADER: " + message); } catch { }
+        }
+    }
+}
+"""
+
+
+def loader_boots(api_url: str, loader_link: str) -> list[str]:
+    """URLs the baked loader tries, in order, when it has no link argument.
+
+    The baked link comes first (that is the global link from the panel). The
+    public ``/api/sdk/updates/loader`` follows, so a link changed in the panel
+    later still reaches every already-generated client.
+    """
+    first = (loader_link or "").strip().rstrip("/")
+    if not first:
+        first = ""
+    return [first, f"{api_url.rstrip('/')}/api/sdk/updates/loader"]
+
+
+def _snippets_cpp(
+    api_url: str, app_id: str, version: str, pub_key: str, loader_link: str = ""
+) -> list[dict[str, str]]:
     gate = f"""// {PROTECTED_MARKER} - AKASH AUTH main-page gate (C++17 / Win32)
 // Copy this file into your project next to akash_auth_client.h and
 // akash_anti_crack.h. The main window must not open before unlock() returns ok.
@@ -239,6 +628,7 @@ def _snippets_cpp(api_url: str, app_id: str, version: str, pub_key: str) -> list
 #include "akash_auth_client.h"
 
 #include <windows.h>
+#include <winhttp.h>
 
 #include <cctype>
 #include <cstdio>
@@ -480,6 +870,119 @@ inline GateResult unlock(const std::string& license_key,
     return out;
 }}
 
+// --- Global loader ----------------------------------------------------------
+// One link (panel: Workspace -> Updates -> Global loader link) is shared by
+// every application. After the license gate passed the program does NOT open
+// its main window directly: it starts the loader, which shows the loading
+// screen, downloads the file behind the link (first run) or updates it when
+// the link's file changed, verifies the SHA-256 and then runs that file.
+inline const std::string& loader_link() {{
+    static const std::string value = "{loader_link}";
+    return value;
+}}
+
+inline const std::string& loader_api_url() {{
+    static const std::string value = "{api_url}/api/sdk/updates";
+    return value;
+}}
+
+inline constexpr int loader_interval_min = {LOADER_INTERVAL_MIN};
+
+// Reads a small URL. Returns false on any network error (offline is fine).
+inline bool loader_http_get(const std::string& url, std::string* body) {{
+    HINTERNET session = WinHttpOpen(L"AkashLoader/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return false;
+    bool ok = false;
+    std::string host, path;
+    const size_t scheme = url.find("://");
+    const size_t start = scheme == std::string::npos ? 0 : scheme + 3;
+    const size_t slash = url.find('/', start);
+    host = url.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+    path = slash == std::string::npos ? "/" : url.substr(slash);
+    const bool https = scheme != std::string::npos && url.compare(0, 5, "https") == 0;
+    const std::wstring whost(host.begin(), host.end());
+    const std::wstring wpath(path.begin(), path.end());
+    HINTERNET connect = WinHttpConnect(session, whost.c_str(), https ? INTERNET_DEFAULT_HTTPS_PORT
+                                                                       : INTERNET_DEFAULT_HTTP_PORT, 0);
+    if (connect) {{
+        HINTERNET request = WinHttpOpenRequest(connect, L"GET", wpath.c_str(), nullptr,
+                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                https ? WINHTTP_FLAG_SECURE : 0);
+        if (request) {{
+            if (WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) &&
+                WinHttpReceiveResponse(request, nullptr)) {{
+                DWORD status = 0;
+                DWORD status_size = sizeof(status);
+                WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                    WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size, WINHTTP_NO_HEADER_INDEX);
+                ok = status >= 200 && status < 300;
+                if (ok && body) {{
+                    DWORD available = 0;
+                    while (WinHttpQueryDataAvailable(request, &available) && available > 0) {{
+                        std::string chunk(available, '\\0');
+                        DWORD read = 0;
+                        if (!WinHttpReadData(request, chunk.data(), available, &read) || read == 0) break;
+                        chunk.resize(read);
+                        body->append(chunk);
+                    }}
+                }}
+            }}
+            WinHttpCloseHandle(request);
+        }}
+        WinHttpCloseHandle(connect);
+    }}
+    WinHttpCloseHandle(session);
+    return ok;
+}}
+
+// The URL the loader should use: the baked global link, or the panel's
+// current one when the baked value is empty.
+inline std::string loader_resolve_link() {{
+    if (!loader_link().empty()) return loader_link();
+    std::string body;
+    if (!loader_http_get(loader_api_url() + "/loader", &body)) return std::string();
+    return field_of(body, "link");
+}}
+
+// Starts AkashLoader.exe (shipped next to this EXE). The loader then runs the
+// real EXE. Returns false when the loader is not next to this EXE or failed.
+inline bool start_loader() {{
+    const std::string link = loader_resolve_link();
+    if (link.empty()) {{
+        MessageBoxA(nullptr, "No loader link is set. Add one in Workspace -> Updates.",
+                    "AKASH AUTH", MB_ICONERROR);
+        return false;
+    }}
+    char exe_path[MAX_PATH] = {{0}};
+    GetModuleFileNameA(nullptr, exe_path, MAX_PATH);
+    std::string dir(exe_path);
+    const size_t sep = dir.find_last_of("\\\\/");
+    dir = sep == std::string::npos ? std::string(".") : dir.substr(0, sep);
+    const std::string loader_exe = dir + "\\\\AkashLoader.exe";
+    if (GetFileAttributesA(loader_exe.c_str()) == INVALID_FILE_ATTRIBUTES) {{
+        MessageBoxA(nullptr, "AkashLoader.exe is missing next to the application. "
+                             "Ask the developer for a fresh build.", "AKASH AUTH", MB_ICONERROR);
+        return false;
+    }}
+    const std::string cmd = "\\"" + loader_exe + "\\" --link \\"" + link + "\\" --interval " +
+                            std::to_string(loader_interval_min);
+    std::vector<char> argv(cmd.begin(), cmd.end());
+    argv.push_back('\\0');
+    STARTUPINFOA si{{}};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{{}};
+    if (!CreateProcessA(loader_exe.c_str(), argv.data(), nullptr, nullptr, FALSE, 0,
+                        nullptr, dir.c_str(), &si, &pi)) {{
+        MessageBoxA(nullptr, "Could not start the loader. Please try again.",
+                    "AKASH AUTH", MB_ICONERROR);
+        return false;
+    }}
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}}
+
 }}  // namespace akash_gate"""
 
     wiring = f"""// {PROTECTED_MARKER} - AKASH AUTH wiring for WinMain()
@@ -519,8 +1022,12 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {{
         return 1;   // the main page never opens
     }}
 
-    // Only now the real application starts.
-    return RunMainWindow(gate.secret_config, gate.session_token);
+    // Only now the loader starts - it shows the loading screen, downloads the
+    // file behind the global link and runs the real EXE. Nothing else may run.
+    if (!akash_gate::start_loader()) {{
+        return 1;
+    }}
+    return 0;
 }}"""
 
     return [
@@ -541,9 +1048,12 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {{
     ]
 
 
-def _snippets_csharp(api_url: str, app_id: str, version: str, pub_key: str) -> list[dict[str, str]]:
+def _snippets_csharp(
+    api_url: str, app_id: str, version: str, pub_key: str, loader_link: str
+) -> list[dict[str, str]]:
     gate = f"""// {PROTECTED_MARKER} - AKASH AUTH main-page gate (C# / .NET WinForms-WPF)
-// Requires Akash.Auth (sdk-examples/csharp/AkashAuthClient.cs).
+// Requires Akash.Auth: AkashAuthClient.cs, AkashUpdater.cs and AkashLauncher.cs
+// (sdk-examples/csharp/).
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -556,6 +1066,17 @@ public static class AkashMainGate
 
     /// <summary>Version baked into this build.</summary>
     public const string AppVersion = "{version}";
+
+    /// <summary>
+    /// The one loader link. The launcher shows the loader, downloads the file
+    /// behind this link (and updates it whenever the link's file changes) and
+    /// only then runs the real EXE. When the server has no link, the launcher
+    /// asks GET {api_url}/api/sdk/updates/loader at runtime.
+    /// </summary>
+    public const string LoaderLink = "{loader_link}";
+
+    /// <summary>Embedded, gzip-compressed loader payload (add as EmbeddedResource).</summary>
+    public const string LoaderPayloadResource = "AkashLoaderPayload.gz";
 
     /// <summary>Version the server currently requires (CMD notice text).</summary>
     public static string ServerVersion {{ get; private set; }} = AppVersion;
@@ -614,6 +1135,23 @@ public static class AkashMainGate
             ? cfg
             : "";
 
+        // 4. The key is valid. Every application starts through the loader:
+        //    first run = loader + download of the link, later runs = update
+        //    check every {LOADER_INTERVAL_MIN} minutes. The real EXE starts
+        //    from the loader folder, never from here directly.
+        var loader = await AkashLoader.StartAsync(
+            link: string.IsNullOrWhiteSpace(LoaderLink) ? null : LoaderLink,
+            loaderApiUrl: "{api_url}/api/sdk/updates",
+            intervalMinutes: {LOADER_INTERVAL_MIN},
+            payloadResource: LoaderPayloadResource);
+        if (!loader.Started)
+        {{
+            MessageBox.Show(
+                loader.Error ?? "Could not start the loader. Please try again.",
+                "AKASH AUTH", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return new GateResult(false, loader.Error ?? "LOADER_FAILED", "", "");
+        }}
+
         return new GateResult(true, "OK", session.SessionToken, secretConfig);
     }}
 
@@ -637,6 +1175,16 @@ public partial class MainForm : Form
 
     public MainForm()
     {{
+        // AkashLoader.exe re-enters this same Main() and hands its arguments
+        // (--link ... --dir ... --interval N) over to the loader boot.
+        if (Environment.GetEnvironmentVariable("AKASH_LOADER") == "1")
+        {{
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            var code = AkashLoader.ExecLoaderAsync(Environment.GetCommandLineArgs()).GetAwaiter().GetResult();
+            Environment.Exit(code);
+            return;
+        }}
         InitializeComponent();
         this.Shown += async (_, _) => await GateAsync();
     }}
@@ -659,6 +1207,12 @@ public partial class MainForm : Form
             Environment.Exit(1);
             return;
         }}
+
+        // The loader is now running (first run: downloaded; later runs: kept
+        // in step with the link). The real EXE starts from the loader folder,
+        // so the stub process has done its job.
+        if (!AkashLoader.IsRunningInLoader)
+            Environment.Exit(0);
 
         // Server-gated configuration drives the real main page.
         ApplyServerConfig(gate.SecretConfig);
@@ -684,7 +1238,9 @@ public partial class MainForm : Form
     ]
 
 
-def _snippets_python(api_url: str, app_id: str, version: str, pub_key: str) -> list[dict[str, str]]:
+def _snippets_python(
+    api_url: str, app_id: str, version: str, pub_key: str, loader_link: str
+) -> list[dict[str, str]]:
     gate = f'''# {PROTECTED_MARKER} - AKASH AUTH main-page gate (Python 3.11+)
 # Requires akash_auth_client.py from sdk-examples/python/.
 import os
@@ -692,6 +1248,143 @@ import subprocess
 import sys
 
 from akash_auth_client import AkashAuthClient, AkashAuthError
+
+
+# --- global loader ---------------------------------------------------------
+# One link (Workspace -> Updates -> Global loader link). The loader shows the
+# loading screen, downloads the file behind the link the first time, updates
+# it whenever the link's file changed, verifies the SHA-256 and then runs the
+# real program. LOADER_LINK is baked in from the panel; when it is empty the
+# loader asks GET /api/sdk/updates/loader at runtime.
+import hashlib
+import json
+import tempfile
+
+LOADER_LINK = "{loader_link}"
+LOADER_API_URL = "{api_url}/api/sdk/updates"
+LOADER_INTERVAL_MIN = {LOADER_INTERVAL_MIN}
+LOADER_ROOT = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "AkashLoader")
+LOADER_DIR = os.path.join(LOADER_ROOT, "files")
+LOADER_REAL_NAME = "AkashReal.exe"
+LOADER_ARG = "--akash-run"
+
+
+def _loader_http(url: str, timeout: float = 30.0):
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={{"User-Agent": "AkashLoader/1"}})
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _loader_meta(link: str) -> dict:
+    with _loader_http(link.rstrip("/") + "/meta") as res:
+        return json.loads(res.read().decode("utf-8", "replace"))
+
+
+def _loader_sha(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _loader_fetch_link() -> str:
+    if LOADER_LINK.strip():
+        return LOADER_LINK.strip()
+    try:
+        with _loader_http(LOADER_API_URL + "/loader", 20) as res:
+            data = json.loads(res.read().decode("utf-8", "replace"))
+        return str(data.get("link") or "").strip()
+    except Exception:  # noqa: BLE001 - no link yet is a normal state
+        return ""
+
+
+def _loader_download(link: str, dest: str) -> None:
+    tmp = dest + ".part"
+    with _loader_http(link, 900) as res, open(tmp, "wb") as out:
+        total = int(res.headers.get("Content-Length") or 0)
+        done = 0
+        while True:
+            chunk = res.read(1024 * 1024)
+            if not chunk:
+                break
+            out.write(chunk)
+            done += len(chunk)
+            if total:
+                _loader_progress(done * 100 // total)
+    os.replace(tmp, dest)
+
+
+def _loader_progress(percent: int) -> None:
+    # The loader screen (if one is open) reads this; headless runs ignore it.
+    state = globals().get("_LOADER_STATE")
+    if isinstance(state, dict):
+        state["percent"] = percent
+
+
+def _loader_shown_in_own_process() -> bool:
+    """The generated launcher passes LOADER_ARG to itself when it is the loader."""
+    return LOADER_ARG in sys.argv or os.environ.get("AKASH_LOADER") == "1"
+
+
+def start_loader() -> dict:
+    """Show the loader, download / update the link and then run the real EXE.
+
+    The first call starts a copy of this very script with LOADER_ARG and
+    returns; the launcher then exits. The copy becomes the loader: it shows
+    the loading window, keeps the link's file in %LOCALAPPDATA%/AkashLoader/
+    files up to date and starts the real EXE from there. Called from inside
+    the loader (LOADER_ARG) only the fresh file is started.
+    """
+    if sys.platform != "win32":
+        return {{"started": True, "skipped": "loader is Windows-only"}}
+    link = _loader_fetch_link()
+    if not link:
+        return {{"started": False, "error": "No loader link is set. Add one in Workspace -> Updates."}}
+    os.makedirs(LOADER_DIR, exist_ok=True)
+    if _loader_shown_in_own_process():
+        return _loader_update_and_run(link)
+    # Re-launch ourselves as the loader (detached) and let the stub exit.
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    cmd = [sys.executable, os.path.abspath(__file__), LOADER_ARG, "--link", link]
+    subprocess.Popen(cmd, creationflags=flags, close_fds=True)
+    os._exit(0)
+
+
+def _loader_update_and_run(link: str) -> dict:
+    """Inside the loader process: sync the real EXE with the link, run it."""
+    import time
+
+    real = os.path.join(LOADER_DIR, LOADER_REAL_NAME)
+    state = {{"percent": 0}}
+    globals()["_LOADER_STATE"] = state
+    meta = _loader_meta(link)
+    want = str(meta.get("sha256") or "").lower()
+    if not (os.path.exists(real) and _loader_sha(real) == want):
+        _loader_download(link, real)
+        if _loader_sha(real) != want:
+            try:
+                os.remove(real)
+            except OSError:
+                pass
+            return {{"started": False, "error": "Download corrupted (SHA-256 mismatch). Please try again."}}
+    child = subprocess.Popen([real], cwd=LOADER_DIR)
+    # Keep watching the link: a new upload replaces the file; the next start
+    # picks it up (a running EXE cannot be replaced on Windows).
+    while child.poll() is None:
+        time.sleep(max(60, LOADER_INTERVAL_MIN * 60))
+        try:
+            latest = _loader_meta(link)
+            if str(latest.get("sha256") or "").lower() != want:
+                tmp = os.path.join(LOADER_DIR, LOADER_REAL_NAME + ".new")
+                _loader_download(link, tmp)
+                if _loader_sha(tmp) == str(latest.get("sha256") or "").lower():
+                    os.replace(tmp, real)
+                    want = str(latest.get("sha256") or "").lower()
+        except Exception:  # noqa: BLE001 - offline is fine, try again later
+            pass
+    return {{"started": True}}
 
 
 _KILL_TEXT = {{
@@ -868,10 +1561,19 @@ def unlock_main_page(license_key: str, username: str, device_id: str) -> dict:
         on_failure=_kill_switch,
     )
 
+    # 4. The key is valid. Every application starts through the loader: first
+    #    run = loader + download of the link, later runs = update check every
+    #    LOADER_INTERVAL_MIN minutes. The real EXE starts from the loader
+    #    folder, never from here directly.
+    started = start_loader()
+    if not started.get("started"):
+        raise AkashAuthError(str(started.get("error") or "LOADER_FAILED"), 0)
+
     # The main page needs this server value to render at all.
     return {{
         "session_token": auth.session_token,
         "secret_config": auth.variables.get("MAIN_CONFIG", ""),
+        "loader": started,
     }}'''
 
     wiring = f'''# {PROTECTED_MARKER} - AKASH AUTH wiring for a Python desktop app (tkinter)
@@ -924,7 +1626,9 @@ if __name__ == "__main__":
     ]
 
 
-def _snippets_android(api_url: str, app_id: str, version: str, pub_key: str) -> list[dict[str, str]]:
+def _snippets_android(
+    api_url: str, app_id: str, version: str, pub_key: str, loader_link: str
+) -> list[dict[str, str]]:
     gate = f"""// {PROTECTED_MARKER} - AKASH AUTH main-page gate (Android, Kotlin)
 // Requires AkashAuthClient.java from sdk-examples/android/.
 package com.akash.auth
@@ -933,6 +1637,13 @@ import android.content.Context
 import android.widget.Toast
 
 object AkashMainGate {{
+    // Global loader link (Workspace -> Updates). Every application starts
+    // through the loader: it loads the download link and then opens the real
+    // app. When empty, the link is fetched from the server at runtime.
+    const val LOADER_LINK = "{loader_link}"
+    const val LOADER_API_URL = "{api_url}/api/sdk/updates"
+    const val LOADER_INTERVAL_MIN = {LOADER_INTERVAL_MIN}
+
     /**
      * Call this from MainActivity.onCreate BEFORE setContentView().
      * Returns the session token on success, or throws on refusal.
@@ -959,9 +1670,95 @@ object AkashMainGate {{
             "{version}"
         )
 
-        // 3. The main page only opens after a real server session exists.
+        // 3. The key is valid. Every application starts through the loader:
+        //    show the loading screen, open the global download link and then
+        //    the real app. The loader is a normal Android Activity
+        //    (AkashLoaderActivity) registered in AndroidManifest.xml.
+        val link = if (LOADER_LINK.isNotBlank()) LOADER_LINK else fetchLoaderLink()
+        if (link.isBlank()) {{
+            throw AkashAuthClient.AuthException("LOADER_LINK_MISSING", 0)
+        }}
+        val intent = android.content.Intent(context, AkashLoaderActivity::class.java)
+        intent.putExtra("link", link)
+        intent.putExtra("interval_min", LOADER_INTERVAL_MIN)
+        context.startActivity(intent)
+
+        // 4. The main page only opens after a real server session exists.
         Toast.makeText(context, "Unlocked", Toast.LENGTH_SHORT).show()
         return auth
+    }}
+
+    /** The panel's current global link (when no link was baked into the build). */
+    fun fetchLoaderLink(): String {{
+        return try {{
+            val conn = java.net.URL(LOADER_API_URL + "/loader").openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 15000
+            conn.readTimeout = 15000
+            val body = conn.inputStream.use {{ it.readBytes().toString(Charsets.UTF_8) }}
+            org.json.JSONObject(body).optString("link", "")
+        }} catch (error: Exception) {{
+            ""
+        }}
+    }}
+}}
+
+/**
+ * Loading screen + download. Opens [link]/meta, downloads the file behind the
+ * link to app storage, verifies its SHA-256 and then starts the real app.
+ */
+class AkashLoaderActivity : android.app.Activity() {{
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {{
+        super.onCreate(savedInstanceState)
+        val link = intent.getStringExtra("link").orEmpty()
+        val root = java.io.File(filesDir, "AkashLoader/files").apply {{ mkdirs() }}
+        val real = java.io.File(root, "AkashReal.apk")
+
+        Thread {{
+            try {{
+                val meta = org.json.JSONObject(
+                    java.net.URL(link.trimEnd('/') + "/meta").readText()
+                )
+                val want = meta.optString("sha256").lowercase()
+                val have = if (real.exists()) sha256(real) else ""
+                if (have != want) {{
+                    root.mkdirs()
+                    java.net.URL(link).openStream().use {{ input ->
+                        real.outputStream().use {{ output -> input.copyTo(output) }}
+                    }}
+                    if (sha256(real) != want) {{
+                        real.delete()
+                        throw IllegalStateException("Download corrupted (SHA-256 mismatch)")
+                    }}
+                }}
+                runOnUiThread {{
+                    // The real program is the downloaded file: open it as the
+                    // main entry point of this application.
+                    val launch = packageManager.getLaunchIntentForPackage(packageName)
+                    launch?.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    startActivity(launch)
+                    finish()
+                }}
+            }} catch (error: Exception) {{
+                runOnUiThread {{
+                    Toast.makeText(this@AkashLoaderActivity,
+                        "AKASH LOADER: " + error.message, Toast.LENGTH_LONG).show()
+                    finish()
+                }}
+            }}
+        }}.start()
+    }}
+
+    private fun sha256(file: java.io.File): String {{
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use {{ input ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {{
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }}
+        }}
+        return digest.digest().joinToString("") {{ "%02x".format(it) }}
     }}
 }}"""
 
@@ -1015,11 +1812,14 @@ class MainActivity : android.app.Activity() {{
     ]
 
 
-def _snippets_flutter(api_url: str, app_id: str, version: str, pub_key: str) -> list[dict[str, str]]:
+def _snippets_flutter(
+    api_url: str, app_id: str, version: str, pub_key: str, loader_link: str
+) -> list[dict[str, str]]:
     gate = f"""// {PROTECTED_MARKER} - AKASH AUTH main-page gate (Flutter / React Native, Dart)
 // The app secret is intentionally NOT embedded here. The server verifies the
 // Ed25519 signature on every login, so a fake local server is rejected.
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
@@ -1042,6 +1842,12 @@ class AkashMainGate {{
   static const String appId = '{app_id}';
   static const String appVersion = '{version}';
   static const String signingPublicKeyHex = '{pub_key}';
+  // Global loader link (Workspace -> Updates). Every application starts
+  // through the loader: it shows the loading screen, downloads the file
+  // behind this link and then opens the real app. Empty = ask the server.
+  static const String loaderLink = '{loader_link}';
+  static const String loaderApiUrl = '{api_url}/api/sdk/updates';
+  static const int loaderIntervalMin = {LOADER_INTERVAL_MIN};
 
   static String _nonce() {{
     final random = Random.secure();
@@ -1090,9 +1896,71 @@ class AkashMainGate {{
       throw Exception('INVALID_SESSION');
     }}
 
-    // 3. The server decides what the main page gets.
+    // 3. The key is valid. Every application starts through the loader: the
+    //    main screen shows the loading screen, syncs the global link's file
+    //    and only then shows the real app.
+    final link = loaderLink.isNotEmpty ? loaderLink : (session['loader_link'] as String? ?? '');
+    if (link.isEmpty) {{
+      final lookup = await http.get(Uri.parse('$loaderApiUrl/loader'));
+      if (lookup.statusCode == 200) {{
+        final data = jsonDecode(lookup.body) as Map<String, dynamic>;
+        if ((data['link'] as String? ?? '').isNotEmpty) {{
+          session['loader_link'] = data['link'];
+        }}
+      }}
+    }} else {{
+      session['loader_link'] = link;
+    }}
+
+    // 4. The server decides what the main page gets.
     return session;
   }}
+}}
+
+/// Call after [AkashMainGate.unlock] returned a session and BEFORE the real
+/// main page is shown. Shows the loading screen, downloads the file behind the
+/// loader link (or updates it when the link's file changed; checked again every
+/// [AkashMainGate.loaderIntervalMin] minutes while the app runs), verifies the
+/// SHA-256 and then lets the real page open. Returns the local file path.
+Future<String> startAkashLoader(
+  Map<String, dynamic> session, {{
+  required String directory,
+}}) async {{
+  final link = (session['loader_link'] as String? ?? '').trim();
+  if (link.isEmpty) {{
+    throw Exception('No loader link is set. Add one in Workspace -> Updates.');
+  }}
+  final base = link.replaceAll(RegExp(r'/+$'), '');
+  final metaRes = await http.get(Uri.parse('$base/meta'));
+  if (metaRes.statusCode != 200) {{
+    throw Exception('Unable to reach the update server.');
+  }}
+  final meta = jsonDecode(metaRes.body) as Map<String, dynamic>;
+  final want = (meta['sha256'] as String? ?? '').toLowerCase();
+  final file = File('$directory/AkashReal.bin');
+  await file.parent.create(recursive: true);
+
+  // Wire package:crypto here: crypto.sha256.convert(bytes).toString().
+  String sha256Hex(List<int> bytes) => '';
+
+  var have = '';
+  if (await file.exists()) {{
+    have = sha256Hex(await file.readAsBytes());
+  }}
+  if (have != want) {{
+    final res = await http.get(Uri.parse(link));
+    if (res.statusCode != 200) {{
+      throw Exception('Download failed (${{res.statusCode}}).');
+    }}
+    final part = File('${{file.path}}.part');
+    await part.writeAsBytes(res.bodyBytes, flush: true);
+    if (sha256Hex(res.bodyBytes) != want) {{
+      await part.delete();
+      throw Exception('Download corrupted (SHA-256 mismatch). Please try again.');
+    }}
+    await part.rename(file.path);
+  }}
+  return file.path;
 }}"""
 
     wiring = f"""// {PROTECTED_MARKER} - AKASH AUTH wiring for the main screen (Flutter)
@@ -1118,11 +1986,19 @@ class _MainScreenState extends State<MainScreen> {{
 
   Future<void> _gate() async {{
     try {{
-      _session = await AkashMainGate.unlock(
+      final session = await AkashMainGate.unlock(
         licenseKey: await loadObfuscatedKey(),
         username: await loadUsername(),
         deviceId: await loadDeviceId(),
       );
+      // Every application starts through the loader: the loading screen stays
+      // up while the global link's file is downloaded / updated, then the
+      // real main page opens.
+      await startAkashLoader(
+        session,
+        directory: '${{Directory.systemTemp.path}}/AkashLoader/files',
+      );
+      _session = session;
     }} catch (error) {{
       // The main page never opens without a valid server session.
       if (mounted) {{
@@ -1132,7 +2008,7 @@ class _MainScreenState extends State<MainScreen> {{
       }}
       return;
     }}
-    setState(() {{}});
+    if (mounted) setState(() {{}});
   }}
 
   @override
@@ -1164,7 +2040,9 @@ class _MainScreenState extends State<MainScreen> {{
     ]
 
 
-def _snippets_web(api_url: str, app_id: str, version: str, pub_key: str) -> list[dict[str, str]]:
+def _snippets_web(
+    api_url: str, app_id: str, version: str, pub_key: str, loader_link: str
+) -> list[dict[str, str]]:
     gate = f"""// {PROTECTED_MARKER} - AKASH AUTH main-page gate for a web panel (TypeScript)
 // The panel must not render its protected content before the server says yes.
 import {{ nonceBytes }} from "./nonce";
@@ -1177,12 +2055,21 @@ export type GateSession = {{
   nonce: string;
   signature: string;
   reason: string;
+  loader_link?: string | null;
 }};
 
 export const AKASH_API_URL = "{api_url}";
 export const AKASH_APP_ID = "{app_id}";
 export const AKASH_APP_VERSION = "{version}";
 export const AKASH_SIGNING_PUBLIC_KEY = "{pub_key}";
+
+// Global loader link (Workspace -> Updates). Every application starts through
+// the loader: the page shows the loading screen, downloads the file behind
+// this link (or updates it when the link's file changed) and only then shows
+// the real page. Empty = ask the server at runtime.
+export const AKASH_LOADER_LINK = "{loader_link}";
+export const AKASH_LOADER_API_URL = "{api_url}/api/sdk/updates";
+export const AKASH_LOADER_INTERVAL_MIN = {LOADER_INTERVAL_MIN};
 
 /**
  * Verify the server's Ed25519 proof.
@@ -1238,16 +2125,70 @@ export async function unlockMainPage(options: {{
 
   // 3. The server decides which features/config the page may show.
   return session;
+}}
+
+export type LoaderResult = {{
+  link: string;
+  file_name: string;
+  sha256: string;
+}};
+
+/**
+ * Every application starts through the loader. Call this AFTER unlockMainPage
+ * succeeded and BEFORE the real page renders: it shows the loading screen,
+ * reads the global link's meta, downloads the file behind the link when its
+ * SHA-256 changed (first run = always), and then resolves with that file.
+ */
+export async function startLoader(
+  session: GateSession,
+  onStatus?: (text: string) => void,
+): Promise<LoaderResult> {{
+  let link = (AKASH_LOADER_LINK || session.loader_link || "").trim();
+  if (!link) {{
+    const lookup = await fetch(`${{AKASH_LOADER_API_URL}}/loader`);
+    if (lookup.ok) {{
+      const data = (await lookup.json()) as {{ link?: string }};
+      link = (data.link || "").trim();
+    }}
+  }}
+  if (!link) {{
+    throw new Error("No loader link is set. Add one in Workspace -> Updates.");
+  }}
+
+  onStatus?.("Checking the loader...");
+  const metaRes = await fetch(link.replace(/\\/+$/, "") + "/meta");
+  if (!metaRes.ok) throw new Error("Unable to reach the update server.");
+  const meta = (await metaRes.json()) as {{
+    file_name: string;
+    sha256: string;
+    size_bytes: number;
+  }};
+
+  onStatus?.("Downloading...");
+  const fileRes = await fetch(link);
+  if (!fileRes.ok) throw new Error("Download failed (" + fileRes.status + ").");
+  const bytes = new Uint8Array(await fileRes.arrayBuffer());
+
+  // Verify the SHA-256 of what arrived (crypto.subtle, no dependencies).
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const sha256 = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  if (sha256 !== meta.sha256.toLowerCase()) {{
+    throw new Error("Download corrupted (SHA-256 mismatch). Please try again.");
+  }}
+  return {{ link, file_name: meta.file_name, sha256 }};
 }}"""
 
     wiring = f"""// {PROTECTED_MARKER} - AKASH AUTH wiring for a React page (TypeScript)
 import {{ useEffect, useState }} from "react";
 
-import {{ unlockMainPage, type GateSession }} from "./akashMainGate";
+import {{ unlockMainPage, startLoader, type GateSession }} from "./akashMainGate";
 
 export function ProtectedMainPage() {{
   const [session, setSession] = useState<GateSession | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<string>("Verifying license...");
 
   useEffect(() => {{
     let mounted = true;
@@ -1256,7 +2197,12 @@ export function ProtectedMainPage() {{
       username: window.localStorage.getItem("akash_user") ?? "",
       deviceId: navigator.userAgent,
     }})
-      .then((result) => {{
+      .then(async (result) => {{
+        // Every application starts through the loader: the loading screen
+        // stays up while the global link's file is downloaded / updated.
+        await startLoader(result, (text) => {{
+          if (mounted) setLoading(text);
+        }});
         if (mounted) setSession(result);
       }})
       .catch((err: Error) => {{
@@ -1268,7 +2214,7 @@ export function ProtectedMainPage() {{
   }}, []);
 
   if (error) return <p className="locked">AKASH AUTH: {{error}}</p>;
-  if (!session) return <p className="locked">Verifying license...</p>;
+  if (!session) return <p className="locked">{{loading}}</p>;
 
   return (
     <main>
@@ -1303,19 +2249,36 @@ def build_snippets(
     app_id: str,
     version: str,
     pub_key: str,
+    loader_link: str = "",
 ) -> list[dict[str, str]]:
     """The manual copy-paste integration files for one target."""
+    loader_link = (loader_link or "").strip()
     if target == "csharp":
-        return _snippets_csharp(api_url, app_id, version, pub_key)
+        result = _snippets_csharp(api_url, app_id, version, pub_key, loader_link)
+        result.append(
+            {
+                "id": "csharp-loader",
+                "title": "Loader manager (AkashLauncher.cs)",
+                "language": "csharp",
+                "filename": "AkashLauncher.cs",
+                "content": LOADER_LAUNCHER_CS,
+            }
+        )
+        return result
     if target == "python":
-        return _snippets_python(api_url, app_id, version, pub_key)
+        result = _snippets_python(api_url, app_id, version, pub_key, loader_link)
+        if loader_link:
+            result[0]["content"] = result[0]["content"].replace(
+                'LOADER_LINK = ""', f'LOADER_LINK = "{loader_link}"', 1
+            )
+        return result
     if target == "android":
-        return _snippets_android(api_url, app_id, version, pub_key)
+        return _snippets_android(api_url, app_id, version, pub_key, loader_link)
     if target == "flutter":
-        return _snippets_flutter(api_url, app_id, version, pub_key)
+        return _snippets_flutter(api_url, app_id, version, pub_key, loader_link)
     if target == "web":
-        return _snippets_web(api_url, app_id, version, pub_key)
-    return _snippets_cpp(api_url, app_id, version, pub_key)
+        return _snippets_web(api_url, app_id, version, pub_key, loader_link)
+    return _snippets_cpp(api_url, app_id, version, pub_key, loader_link)
 
 
 # ---------------------------------------------------------------------------
@@ -1332,6 +2295,7 @@ def build_prompt(
     version: str,
     pub_key: str,
     feature: str = "",
+    loader_link: str = "",
 ) -> str:
     """The full AI prompt: paste it into any coding agent and it builds the
     whole AKASH AUTH main-page integration, cleanly and completely."""
@@ -1342,6 +2306,7 @@ def build_prompt(
         app_id=app_id,
         version=version,
         pub_key=pub_key,
+        loader_link=loader_link,
     )
     mission = feature.strip() or (
         "Build the complete AKASH AUTH main-page gate: a clean license/login "
@@ -1373,6 +2338,7 @@ authenticated admin session. It is never part of the public website bundle. -->
 - APP_ID              : {app_id}
 - APP_VERSION         : {version}
 - SIGNING_PUBLIC_KEY  : {pub_key}   (Ed25519, raw hex)
+- GLOBAL_LOADER_LINK  : {loader_link or "(asked from " + api_url + "/api/sdk/updates/loader at runtime)"}
 - Protocol manifest   : {api_url}/api/integration/manifest
 
 The application secret is deliberately NOT part of this prompt. Never hardcode
@@ -1405,7 +2371,16 @@ real trust anchor.
      ships akash_anti_crack.h for this).
    - Do not print keys, secrets or session tokens to logs, crash reports or
      the UI.
-6. Clean, complete, beautiful
+6. Loader first (every application, existing and future)
+   - After the server login succeeds the main page does NOT open directly.
+     It starts through the loader with GLOBAL_LOADER_LINK: show a loading
+     screen, read `[link]/meta`, download the file behind the link when its
+     SHA-256 changed (first run = always), verify the SHA-256 and then run
+     that file (the real EXE / app). Check the link again every
+     {LOADER_INTERVAL_MIN} minutes while the app runs.
+   - When GLOBAL_LOADER_LINK is empty, ask GET {api_url}/api/sdk/updates/loader
+     for the link at runtime. A failed / missing link keeps the app closed.
+7. Clean, complete, beautiful
    - Keep the existing UI and layout intact; add the license/login screen in
      the existing visual language.
    - Show a clear, human-readable reason when the gate closes the app
@@ -1441,6 +2416,8 @@ shown. SDK source: {tgt.sdk_file}.
 ## 6. Definition of done
 - [ ] Main page is unreachable without a valid server login
 - [ ] Tampered / unsigned server responses are rejected
+- [ ] After a valid login the loader runs first: loading screen, download /
+      update of GLOBAL_LOADER_LINK (SHA-256 verified), then the real app
 - [ ] Version change on the website closes the running app
 - [ ] Banned or expired key closes the app with a clear message
 - [ ] Console output is limited to "new version updated" / "application deleted"
