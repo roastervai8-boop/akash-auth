@@ -131,3 +131,37 @@ def test_admin_ip_allowlist_defaults_to_empty(monkeypatch) -> None:
     monkeypatch.delenv("ADMIN_IP_ALLOWLIST", raising=False)
     settings = Settings(_env_file=None)
     assert settings.admin_ip_allowlist == []
+
+
+def test_cors_wildcard_origins_become_a_regex() -> None:
+    """``https://*.netlify.app`` must match a renamed Netlify site.
+
+    Starlette compares exact strings for allow_origins, so the wildcard entry
+    used to be a no-op and every new Netlify panel origin got a CORS 400.
+    """
+    import re
+
+    from app.main import _cors_patterns
+
+    exact, rx = _cors_patterns(
+        [
+            "https://akash-auth.netlify.app",
+            "https://*.netlify.app",
+            "https://akash-auth-panel.onrender.com",
+        ]
+    )
+    assert "https://akash-auth.netlify.app" in exact
+    assert rx is not None
+    pattern = re.compile(rx)
+    assert pattern.match("https://akash-auth-2.netlify.app")
+    assert pattern.match("https://some-preview.netlify.app")
+    assert not pattern.match("https://evil.com")
+    assert not pattern.match("https://x.netlify.app.evil.com")
+
+
+def test_cors_without_wildcards_has_no_regex() -> None:
+    from app.main import _cors_patterns
+
+    exact, rx = _cors_patterns(["https://akash-auth.netlify.app"])
+    assert exact == ["https://akash-auth.netlify.app"]
+    assert rx is None

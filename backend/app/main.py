@@ -1,6 +1,7 @@
 """AKASH AUTH FastAPI application."""
 
 import logging
+import re
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -45,9 +46,33 @@ app = FastAPI(
     openapi_url=None if not settings.is_development else "/openapi.json",
 )
 
+def _cors_patterns(origins: list[str]) -> tuple[list[str], str | None]:
+    """Split configured origins into exact matches and wildcard regexes.
+
+    Starlette's CORSMiddleware compares exact strings for ``allow_origins``,
+    so an entry like ``https://*.netlify.app`` (used to let any Netlify preview
+    or renamed site reach the API) silently did nothing. Wildcards are turned
+    into one combined regex passed as ``allow_origin_regex`` instead.
+    """
+    exact: list[str] = []
+    regexes: list[str] = []
+    for origin in origins:
+        clean = origin.strip().rstrip("/")
+        if not clean:
+            continue
+        if "*" in clean:
+            regexes.append(re.escape(clean).replace(r"\*", "[^/]+"))
+        else:
+            exact.append(clean)
+    return exact, "|".join(f"^(?:{r})$" for r in regexes) if regexes else None
+
+
+_ALLOWED_ORIGINS, _ALLOWED_ORIGIN_REGEX = _cors_patterns(settings.allowed_origins)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.allowed_origins,
+    allow_origins=_ALLOWED_ORIGINS,
+    allow_origin_regex=_ALLOWED_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
