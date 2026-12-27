@@ -103,8 +103,14 @@ function proxyToApi(req, res) {
 }
 
 function main() {
+  // Render tells the container which port to bind (PORT=10000). Fall back to
+  // 3000 locally. ALWAYS bind the public port on 0.0.0.0: Render's env has
+  // HOSTNAME=<container-name> which is not a bindable interface and must not
+  // be used here (that is what produced the 502 from Render's proxy). The
+  // Next server only listens on loopback, so nothing bypasses the proxy.
   const port = Number(process.env.PORT) || 3000;
-  const host = process.env.HOSTNAME || "0.0.0.0";
+  const host = "0.0.0.0";
+  const nextHost = "127.0.0.1";
 
   // The Next standalone server listens on NEXT_PORT; the proxy owns PORT.
   const nextPort = Number(process.env.NEXT_PORT) || port + 1;
@@ -145,7 +151,7 @@ function main() {
     headers.host = `127.0.0.1:${nextPort}`;
     const proxyReq = http.request(
       {
-        hostname: "127.0.0.1",
+        hostname: nextHost,
         port: nextPort,
         method: req.method,
         path: url,
