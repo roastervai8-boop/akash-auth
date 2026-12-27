@@ -1,0 +1,8 @@
+# Keep the Docker build context small — Render uploads this folder for every build.
+node_modules
+.next
+.next-auto
+tsconfig.tsbuildinfo
+.netlify
+.env.local
+npm-debug.log*
