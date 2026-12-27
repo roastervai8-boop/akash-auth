@@ -8,6 +8,9 @@ import {
 } from "@/lib/panel-guard";
 import type { LiveDeployStatus } from "@/lib/deploy-status";
 
+// Empty base = same origin: the panel server proxies /api/* to the API
+// service (Render panel host, any container host). Set NEXT_PUBLIC_API_URL
+// to an absolute origin to talk to the API directly instead.
 const BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 export const TOKEN_KEY = "akash_auth_token";
 /** Reseller sessions live in their own bucket — never the admin's. */

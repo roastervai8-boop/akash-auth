@@ -5,8 +5,26 @@ databases:
     user: akash_auth
 
 services:
-  # API only. The panel is served by Netlify (akash-auth.netlify.app),
-  # so no Docker frontend service here.
+  # Panel (admin UI) + same-origin /api proxy. No PC or Netlify needed:
+  # Render builds frontend/Dockerfile and serves it at
+  # https://akash-auth-panel.onrender.com (browser -> panel -> API proxy ->
+  # akash-auth-api). The panel is client-side only; the proxy exists so the
+  # page talks to its own origin (no CORS, works on any hostname).
+  - type: web
+    name: akash-auth-panel
+    runtime: docker
+    plan: free
+    branch: main
+    autoDeploy: true
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    healthCheckPath: /
+    envVars:
+      - key: AKASH_AUTH_API_ORIGIN
+        value: https://akash-auth-api.onrender.com
+
+  # API. The panel on Render (akash-auth-panel) proxies /api/* here, and the
+  # old Netlify panel (akash-auth.netlify.app) still works when it is up.
   - type: web
     name: akash-auth-api
     runtime: docker
@@ -43,7 +61,7 @@ services:
       - key: PUBLIC_API_URL
         value: https://akash-auth-api.onrender.com
       - key: ALLOWED_ORIGINS
-        value: https://akash-auth.netlify.app,https://*.netlify.app
+        value: https://akash-auth.netlify.app,https://*.netlify.app,https://akash-auth-panel.onrender.com
       # Deploy Status (GET /api/status) reads the live HEAD of this slug. The
       # repo is public, so no token is used anywhere. Render injects
       # RENDER_GIT_COMMIT itself, which is what dates the running build.
