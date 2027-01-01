@@ -398,6 +398,10 @@ public static class AkashLoader
             return false;
         }
         RemoveForeignCopies(target);
+        // Leftovers of an earlier run (a copy under a second name) must not
+        // stay next to the application: a protected app can read them as
+        // tampering and refuse to start.
+        CleanupOld();
         return true;
     }
 
@@ -431,6 +435,16 @@ public static class AkashLoader
                 if (string.Equals(file, keep, StringComparison.OrdinalIgnoreCase)) continue;
                 if (string.Equals(Path.GetFileName(file), RealFileName, StringComparison.OrdinalIgnoreCase))
                     TryDelete(file);
+            }
+            // A copy that was parked under a suffix (.old / .next) is the same
+            // program under a second name - that is what the protection of
+            // some applications rejects.
+            foreach (var pattern in new[] { "*.old", "*.next", "*.new" })
+            {
+                foreach (var file in Directory.GetFiles(FilesDirectory, pattern))
+                {
+                    TryDelete(file);
+                }
             }
         }
         catch { }
