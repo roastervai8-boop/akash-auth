@@ -37,6 +37,7 @@ from app.models import (
     LicenseKey,
     Reseller,
     ReleaseBlob,
+    ReleaseBlobChunk,
     ResellerApplication,
     Session,
     SessionStatus,
@@ -447,6 +448,13 @@ async def delete_application(
     await db.execute(
         delete(ReleaseBlob).where(
             ReleaseBlob.release_id.in_(
+                select(AppRelease.id).where(AppRelease.application_id == app.id)
+            )
+        )
+    )
+    await db.execute(
+        delete(ReleaseBlobChunk).where(
+            ReleaseBlobChunk.release_id.in_(
                 select(AppRelease.id).where(AppRelease.application_id == app.id)
             )
         )
@@ -1481,6 +1489,7 @@ async def reset_all_data(
     await db.execute(delete(LicenseKey))
     await db.execute(delete(AppVariable))
     await db.execute(delete(ReleaseBlob))
+    await db.execute(delete(ReleaseBlobChunk))
     await db.execute(delete(AppRelease))
     await db.execute(delete(ResellerApplication))
     await db.execute(delete(Reseller))

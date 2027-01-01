@@ -1,10 +1,15 @@
 """Online file auto-update: upload -> manifest -> check -> download."""
 
 import hashlib
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import func, select
 
+from app.db import get_session_factory
+from app.models import ReleaseBlobChunk
+from app.routers.updates import _BLOB_CHUNK_BYTES
 from tests.conftest import admin_headers
 
 
@@ -253,3 +258,38 @@ async def test_link_meta_for_one_link_updater(client: AsyncClient) -> None:
     assert dl.content == payload
     after = await client.get(f"/api/admin/applications/{app['app_id']}/releases", headers=headers)
     assert after.json()[0]["download_count"] == 1
+
+
+async def test_big_file_is_stored_in_pieces_and_comes_back_whole(client: AsyncClient) -> None:
+    """A file bigger than one piece must survive the round trip.
+
+    The bytes go into the database in pieces (one statement per piece), so a
+    big upload does not run into the statement timeout any more. The download
+    has to put the pieces back together in the right order.
+    """
+    headers = await admin_headers(client)
+    app = await _create_app(client, headers)
+    # One full piece plus a small tail.
+    payload = bytes(range(256)) * ((_BLOB_CHUNK_BYTES // 256) + 40)
+    assert len(payload) > _BLOB_CHUNK_BYTES
+    sha = hashlib.sha256(payload).hexdigest()
+
+    up = await _upload(client, headers, app["app_id"], file_name="Big.exe", content=payload)
+    assert up.status_code == 201, up.text
+    release = up.json()
+    assert release["sha256"] == sha
+    assert release["size_bytes"] == len(payload)
+
+    # The bytes really are spread over more than one row.
+    async with get_session_factory()() as db:
+        count = await db.scalar(
+            select(func.count())
+            .select_from(ReleaseBlobChunk)
+            .where(ReleaseBlobChunk.release_id == UUID(release["id"]))
+        )
+    assert count == 2
+
+    dl = await client.get(f"/api/sdk/updates/{release['id']}/download")
+    assert dl.status_code == 200
+    assert dl.content == payload
+    assert dl.headers["x-update-sha256"] == sha

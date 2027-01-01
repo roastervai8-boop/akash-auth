@@ -60,9 +60,10 @@ def test_every_migration_exposes_upgrade_and_downgrade() -> None:
 
 def test_head_revision_adds_the_key_value_table() -> None:
     """0008 added paused keys; 0009 added the online auto-update tables;
-    0010 adds the global key_value store (the one global loader link)."""
+    0010 adds the global key_value store (the one global loader link);
+    0011 stores the release files in pieces."""
     script = _script_directory()
-    assert script.get_heads() == ["0010_key_values"]
+    assert script.get_heads() == ["0011_blob_chunks"]
     revisions = {rev.revision for rev in script.walk_revisions()}
     assert "0008_key_paused_status" in revisions
     assert "0009_update_releases" in revisions

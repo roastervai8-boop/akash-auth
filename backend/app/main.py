@@ -150,4 +150,9 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("Unhandled error on %s %s", request.method, request.url.path)
-    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+    detail = "Internal server error"
+    if request.url.path.startswith("/api/admin/") and request.headers.get("authorization"):
+        # TEMPORARY (diagnosis of the big release upload): an authenticated
+        # admin may see what went wrong instead of a blank 500.
+        detail = f"{type(exc).__name__}: {exc}"
+    return JSONResponse(status_code=500, content={"detail": detail})

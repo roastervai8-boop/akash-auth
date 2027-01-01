@@ -350,6 +350,25 @@ class ReleaseBlob(Base):
     data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
 
 
+class ReleaseBlobChunk(Base):
+    """One piece of the raw bytes of an uploaded update file.
+
+    A big file is stored in pieces: one statement with the whole file needs
+    longer than a single statement may take on a small database (a 34 MB
+    upload ended in HTTP 500), while every piece on its own stays quick.
+    """
+
+    __tablename__ = "release_blob_chunks"
+
+    release_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("app_releases.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, primary_key=True, default=0)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+
 class AppRelease(Base):
     """One uploaded update file (EXE / DLL / any binary) for one application.
 
@@ -458,6 +477,7 @@ __all__ = [
     "RevokedToken",
     "AppRelease",
     "ReleaseBlob",
+    "ReleaseBlobChunk",
     "KeyStatus",
     "SessionStatus",
 ]

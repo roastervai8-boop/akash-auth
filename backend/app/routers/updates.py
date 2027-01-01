@@ -26,7 +26,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import Response
-from sqlalchemy import LargeBinary, bindparam, delete, func, select, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_audit
@@ -45,6 +45,7 @@ from app.models import (
     AppRelease,
     Application,
     ReleaseBlob,
+    ReleaseBlobChunk,
     Session,
     SessionStatus,
 )
@@ -108,78 +109,39 @@ def _clean_file_name(name: str) -> str:
     return base[:200]
 
 
-def _is_postgres(db: AsyncSession) -> bool:
-    """True when the session talks to PostgreSQL (not to the SQLite setup)."""
-    try:
-        return db.get_bind().dialect.name == "postgresql"
-    except Exception:  # noqa: BLE001 - no bind means "not postgres"
-        return False
-
-
 async def _store_blob(db: AsyncSession, release_id: UUID, data: bytes) -> None:
     """Put the file bytes of one release into the database.
 
-    On PostgreSQL the bytes are written in pieces: the first piece creates the
-    row, every next piece is appended to it (``bytea || bytea``). One single
-    statement with the whole file needs longer than a statement is allowed to
-    take, and every piece on its own stays small enough to be quick.
+    The bytes go into ``release_blob_chunks`` in pieces, every piece with its
+    own index. One statement with the whole file needs longer than a single
+    statement may take (see ``command_timeout`` in app/db.py) - a 34 MB
+    upload ended in HTTP 500 - while every piece on its own stays quick.
     """
-    if not _is_postgres(db):
-        db.add(ReleaseBlob(release_id=release_id, data=data))
-        await db.flush()
-        return
-
-    table = ReleaseBlob.__table__
-    for offset in range(0, len(data), _BLOB_CHUNK_BYTES):
+    for index, offset in enumerate(range(0, len(data), _BLOB_CHUNK_BYTES)):
         piece = data[offset:offset + _BLOB_CHUNK_BYTES]
-        if offset == 0:
-            db.add(ReleaseBlob(release_id=release_id, data=piece))
-            await db.flush()
-            continue
-        await db.execute(
-            update(table)
-            .where(table.c.release_id == release_id)
-            .values(data=table.c.data.concat(bindparam("piece", type_=LargeBinary))),
-            {"piece": piece},
-        )
+        db.add(ReleaseBlobChunk(release_id=release_id, chunk_index=index, data=piece))
+        # One statement per piece: a flush that collects all pieces would be
+        # one statement with the whole file again.
+        await db.flush()
 
 
 async def _read_blob(db: AsyncSession, release_id: UUID) -> bytes | None:
     """Get the file bytes of one release back (``None`` when there are none).
 
-    On PostgreSQL the bytes come in pieces (``substring(bytea, from, for)``),
-    for the same reason they are written in pieces.
+    The pieces come back in their order. A file that was uploaded before the
+    pieces existed still lives in ``release_blobs`` and is read from there.
     """
-    table = ReleaseBlob.__table__
-    if not _is_postgres(db):
-        return await db.scalar(
-            select(table.c.data).where(table.c.release_id == release_id)
-        )
-
-    try:
-        size = await db.scalar(
-            select(func.length(table.c.data)).where(table.c.release_id == release_id)
-        )
-        if size is None:
-            return None
-        parts: list[bytes] = []
-        offset = 0
-        while offset < size:
-            piece = await db.scalar(
-                select(
-                    func.substring(table.c.data, offset + 1, _BLOB_CHUNK_BYTES)
-                ).where(table.c.release_id == release_id)
-            )
-            if not piece:
-                break
-            parts.append(piece)
-            offset += len(piece)
-        return b"".join(parts)
-    except Exception:  # noqa: BLE001 - the whole row is the fallback
-        await db.rollback()
-        return await db.scalar(
-            select(table.c.data).where(table.c.release_id == release_id)
-        )
+    result = await db.execute(
+        select(ReleaseBlobChunk.data)
+        .where(ReleaseBlobChunk.release_id == release_id)
+        .order_by(ReleaseBlobChunk.chunk_index)
+    )
+    pieces = list(result.scalars().all())
+    if pieces:
+        return b"".join(pieces)
+    return await db.scalar(
+        select(ReleaseBlob.data).where(ReleaseBlob.release_id == release_id)
+    )
 
 
 def release_to_out(release: AppRelease, app: Application | None = None) -> ReleaseOut:
@@ -469,6 +431,9 @@ async def delete_release(
         admin_id=admin.id,
     )
     await db.execute(delete(ReleaseBlob).where(ReleaseBlob.release_id == release.id))
+    await db.execute(
+        delete(ReleaseBlobChunk).where(ReleaseBlobChunk.release_id == release.id)
+    )
     await db.delete(release)
     await db.commit()
     return MessageResponse(message="Release deleted")
