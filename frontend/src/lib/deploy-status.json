@@ -1,19 +1,19 @@
 ﻿{
-    "generated_at":  "2026-12-26T18:51:03.6403164Z",
+    "generated_at":  "2027-01-01T16:12:11.3492704Z",
     "github":  {
-                   "version":  "2.20.0",
-                   "deployed_at":  "2026-12-26T16:18:45Z",
-                   "sha":  "5c42d3d",
-                   "message":  "v2.20.0: one-link update - simple Updates panel (files + Copy link), /download/meta, AkashUpdater.CheckAndUpdateFromLinkAsync"
+                   "version":  "2.21.0",
+                   "deployed_at":  "2027-01-01T16:07:50Z",
+                   "sha":  "82ea1fb",
+                   "message":  "Panel: public application catalog for the main login page + open login (any key) for one application"
                },
     "netlify":  {
                     "version":  "2.21.0",
-                    "deployed_at":  "2026-12-26T18:21:37.971Z",
-                    "deploy_id":  "6b3005ab14ca7f306713fcf5"
+                    "deployed_at":  "2027-01-01T16:25:05.326Z",
+                    "deploy_id":  "6b37d2f6a608f0ef880b75eb"
                 },
     "render":  {
-                   "version":  "2.20.0",
-                   "deployed_at":  "2026-12-26T18:51:03.6403164Z",
+                   "version":  "2.21.0",
+                   "deployed_at":  "2027-01-01T16:12:11.3492704Z",
                    "online":  true,
                    "url":  "https://akash-auth-api.onrender.com"
                }
