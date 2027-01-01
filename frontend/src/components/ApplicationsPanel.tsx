@@ -98,6 +98,7 @@ export function ApplicationsPanel({
   const [varValue, setVarValue] = useState("");
   const [varSecret, setVarSecret] = useState(false);
   const [savingVar, setSavingVar] = useState(false);
+  const [settingOpenLogin, setSettingOpenLogin] = useState(false);
 
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
@@ -286,6 +287,38 @@ export function ApplicationsPanel({
       await loadSelectedDetails(selected.app_id);
     } catch (err) {
       toastError((err as ApiError).message || "Could not delete variable");
+    }
+  };
+
+  // Open login (any key): the server variable "open_login" turns the SDK
+  // login screen of this application into "any key works".
+  const openLoginEnabled = useMemo(
+    () =>
+      variables.some(
+        (item) =>
+          item.key === "open_login" &&
+          ["1", "true", "yes", "on", "enabled", "open"].includes(
+            (item.value || "").trim().toLowerCase(),
+          ),
+      ),
+    [variables],
+  );
+
+  const handleOpenLogin = async (enabled: boolean) => {
+    if (!selected) return;
+    setSettingOpenLogin(true);
+    try {
+      await upsertAppVariable(selected.app_id, "open_login", enabled ? "1" : "0", false);
+      success(
+        enabled
+          ? "Open login ON - any key logs in on this application"
+          : "Open login OFF - a real key is required again",
+      );
+      await loadSelectedDetails(selected.app_id);
+    } catch (err) {
+      toastError((err as ApiError).message || "Could not change the open-login switch");
+    } finally {
+      setSettingOpenLogin(false);
     }
   };
 
@@ -865,6 +898,40 @@ export function ApplicationsPanel({
 
             {subTab === "variables" && (
               <div className="mt-5 space-y-5">
+                <div className="rounded-xl border border-amber-2/25 bg-amber-2/10 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-fg" />
+                      <div>
+                        <strong className="text-ink-strong">Open login (any key):</strong>
+                        <p className="mt-1 text-xs text-ink-2">
+                          When this is on, the login screen of this application accepts ANY key
+                          string. The typed key becomes a real key row, so sessions, devices and
+                          the heartbeat keep working. The application can still be disabled, the
+                          version is still enforced and a banned key is still refused.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={settingOpenLogin}
+                      onClick={() => void handleOpenLogin(!openLoginEnabled)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium",
+                        openLoginEnabled
+                          ? "border border-emerald-2/30 bg-emerald-2/10 text-emerald-fg"
+                          : "btn-primary",
+                      )}
+                    >
+                      {settingOpenLogin ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5" />
+                      )}
+                      {openLoginEnabled ? "Turn off" : "Turn on"}
+                    </button>
+                  </div>
+                </div>
                 <div className="rounded-xl border border-blue-2/20 bg-blue-2/5 p-4 text-xs text-ink-2">
                   <div className="flex items-start gap-2.5">
                     <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-blue-fg" />

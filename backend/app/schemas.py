@@ -49,6 +49,27 @@ class AdminOut(ORMModel):
     password_changed_at: datetime | None = None
 
 
+class OpenLoginIn(BaseModel):
+    """Turn the "any username / any password" panel login on or off."""
+
+    enabled: bool
+
+
+class OpenLoginOut(BaseModel):
+    """Effective state of the open panel login switch."""
+
+    enabled: bool
+    source: str = "off"
+
+
+class PublicApplicationOut(BaseModel):
+    """One entry of the public application catalog (login page list)."""
+
+    app_id: str
+    name: str
+    version: str
+
+
 class TwoFactorSetupOut(BaseModel):
     """One-time payload for the authenticator app; the seed is shown once."""
 

@@ -40,7 +40,7 @@ class _CsvListMixin:
         )
 
 
-_CSV_LIST_FIELDS = frozenset({"admin_ip_allowlist", "allowed_origins"})
+_CSV_LIST_FIELDS = frozenset({"admin_ip_allowlist", "allowed_origins", "open_key_apps"})
 
 
 class _CsvListEnvSource(_CsvListMixin, EnvSettingsSource):
@@ -96,10 +96,21 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 60
     session_lifetime_days: int = 30
     secure_cookie: bool = False
+    # Open login: the applications listed here accept ANY key string. Comma
+    # separated app_ids, or "*" for every application. The per-app switch is the
+    # app variable "open_login" (panel: Applications -> Variables) and is the
+    # one to use for a normal app. Off by default.
+    open_key_apps: list[str] = Field(default_factory=list)
     # Optional panel lockdown: when set, only these client IPs may sign in.
     admin_ip_allowlist: list[str] = Field(default_factory=list)
     # Label shown in the authenticator app for the TOTP account.
     admin_totp_issuer: str = "AKASH AUTH"
+    # Open panel login: when enabled, ANY username + ANY password opens
+    # the panel login form. This is the username/password surface; the
+    # licence-key surface (/api/sdk/auth/login) stays untouched.
+    # Off by default; the panel can also flip it at runtime through the
+    # key_values row "admin.open_login".
+    open_admin_login: bool = False
     # --- Deploy Status (GET /api/status) -------------------------------------
     # Where the source of truth lives, so the panel can read the live HEAD
     # commit instead of trusting a snapshot baked before the push. The GitHub

@@ -1,10 +1,12 @@
 """Shared business logic for admin and SDK routers."""
 
+import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -18,6 +20,30 @@ from app.models import (
     SessionStatus,
 )
 from app.schemas import ApplicationOut, KeyOut
+
+# --- open login (any key) ---------------------------------------------------
+# An application can accept ANY key string. Two switches, both off by default:
+#   * ``OPEN_KEY_APPS`` (env): comma separated app_ids, ``*`` for every app.
+#   * the per-app variable ``open_login`` (panel: Applications -> Variables).
+# Nothing else changes: the app can still be disabled, the version is still
+# enforced and a key that exists but is banned is still refused.
+OPEN_LOGIN_VARIABLE = "open_login"
+_OPEN_TRUTHY = {"1", "true", "yes", "on", "enabled", "open"}
+MAX_KEY_LENGTH = 32
+
+
+def canonical_open_key(raw: str, app_id: str = "") -> str:
+    """Fold the typed key into a stable 32 character digest.
+
+    The digest is scoped to the application, so the same typed string always
+    resolves to the same row inside one app and never collides with a key of
+    another app. A session owns a license key row, so this is what gets
+    stored for an open login."""
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    digest = hashlib.sha256(f"{app_id}:{text}".encode("utf-8")).hexdigest()
+    return digest[:MAX_KEY_LENGTH]
 
 
 def utcnow() -> datetime:
@@ -124,6 +150,69 @@ async def find_key_by_string(db: AsyncSession, key_string: str) -> LicenseKey | 
         if key is not None:
             return key
     return None
+
+
+async def open_login_enabled(db: AsyncSession, app: Application) -> bool:
+    """True when the application accepts ANY key string.
+
+    Two switches, both off by default:
+
+    * ``OPEN_KEY_APPS`` (env) - comma separated app_ids, ``*`` for every app.
+    * the per-app variable ``open_login`` (panel: Applications -> Variables).
+
+    The rest of the kill-switch is untouched: the app can still be disabled,
+    the version is still enforced and a key that exists but is banned is still
+    refused.
+    """
+    configured = {a.strip().lower() for a in settings.open_key_apps if a and a.strip()}
+    if "*" in configured or "all" in configured:
+        return True
+    if app.app_id.strip().lower() in configured or str(app.id).lower() in configured:
+        return True
+    result = await db.execute(
+        select(AppVariable).where(
+            AppVariable.application_id == app.id,
+            AppVariable.key == OPEN_LOGIN_VARIABLE,
+        )
+    )
+    row = result.scalar_one_or_none()
+    if row is None:
+        return False
+    return (row.value or "").strip().lower() in _OPEN_TRUTHY
+
+
+async def provision_open_key(
+    db: AsyncSession, app: Application, key_string: str
+) -> LicenseKey | None:
+    """Turn an unknown key into a real, active key row.
+
+    A session owns a license key (sessions.license_key_id is a NOT NULL FK), so
+    an open-login app still needs a row for the key the user typed. The row is
+    active, never expires and is not device limited - the admin can ban it
+    later like any other key.
+    """
+    raw = (key_string or "").strip()
+    if not raw or len(raw) > MAX_KEY_LENGTH:
+        return None
+    key = LicenseKey(
+        key_string=raw,
+        application_id=app.id,
+        label="auto (open login)",
+        status=KeyStatus.active,
+        expires_at=None,
+        device_limit=0,
+    )
+    db.add(key)
+    try:
+        async with db.begin_nested():
+            await db.flush()
+    except IntegrityError:
+        # Two logins raced on the same fresh key: the other one created it.
+        existing = await find_key_by_string(db, raw)
+        if existing is not None and existing.application_id == app.id:
+            return existing
+        return None
+    return key
 
 
 async def application_to_out(db: AsyncSession, app: Application) -> ApplicationOut:
@@ -257,8 +346,20 @@ async def validate_license(
         return LicenseValidation(None, app, version_error)
 
     key = await find_key_by_string(db, key_string)
-    if key is None:
-        return LicenseValidation(None, app, "INVALID_KEY")
+    if key is None or key.application_id != app.id:
+        # Open login: the app accepts any key, so the typed string becomes a
+        # real key row (a session owns one) instead of a hard failure.
+        if not await open_login_enabled(db, app):
+            if key is None:
+                return LicenseValidation(None, app, "INVALID_KEY")
+        else:
+            canonical = canonical_open_key(key_string, app.app_id)
+            open_key = await find_key_by_string(db, canonical)
+            if open_key is None:
+                open_key = await provision_open_key(db, app, canonical)
+            if open_key is None:
+                return LicenseValidation(None, app, "INVALID_KEY")
+            key = open_key
     if key.application_id != app.id:
         return LicenseValidation(None, app, "KEY_APP_MISMATCH")
     if key.status == KeyStatus.banned:

@@ -526,6 +526,21 @@ export async function getLoginChallenge(): Promise<ChallengeTicket> {
   return acquireChallengeTicket(BASE_URL);
 }
 
+/** One entry of the public application catalog shown on the login page. */
+export interface PublicApplication {
+  app_id: string;
+  name: string;
+  version: string;
+}
+
+/**
+ * The applications this platform licenses. Public on purpose: the
+ * login page shows what is protected before anyone signs in.
+ */
+export async function listPublicApplications(): Promise<PublicApplication[]> {
+  return apiFetch<PublicApplication[]>("/api/public/applications");
+}
+
 /**
  * Server-side session proof. The dashboard mounts only when this resolves —
  * a local token, a forged JWT, or a skipped login screen all fail here.
@@ -581,6 +596,23 @@ export async function changePassword(currentPassword: string, newPassword: strin
 
 export async function getSecuritySettings(): Promise<AdminSession> {
   return apiFetch<AdminSession>("/api/auth/me");
+}
+
+/** State of the "any username / any password" panel login switch. */
+export interface OpenLoginState {
+  enabled: boolean;
+  source: string;
+}
+
+export async function getOpenLoginState(): Promise<OpenLoginState> {
+  return apiFetch<OpenLoginState>("/api/auth/open-login");
+}
+
+export async function setOpenLoginState(enabled: boolean): Promise<OpenLoginState> {
+  return apiFetch<OpenLoginState>("/api/auth/open-login", {
+    method: "POST",
+    body: JSON.stringify({ enabled }),
+  });
 }
 
 export async function listApplications(): Promise<Application[]> {

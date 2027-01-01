@@ -56,6 +56,26 @@ The generated `AkashMainGate.cs` calls `AkashLoader.StartAsync(...)` after `Unlo
 - `AkashLoaderApp.cs` — the tiny `AkashLoader.exe` entry point. Build it once, gzip it and add it to each app as the embedded resource `AkashLoaderPayload.gz` (EmbeddedResource, `LogicalName` unchanged). The C++ integration instead places `AkashLoader.exe` next to the app EXE.
 - `AkashLoader.PayloadResource` can be overridden with the `payloadResource` argument of `StartAsync` (the gate passes `AkashLoaderPayload.gz`).
 
-Files on disk: `%LOCALAPPDATA%\AkashLoader\loader\AkashLoader.exe` (extracted loader), `%LOCALAPPDATA%\AkashLoader\files\AkashReal.exe` (the file behind the link, verified by SHA-256 on every check). The link is checked every 10 minutes while the app runs; a new upload lands as `AkashReal.exe.next` while the app is running and is promoted on the next start.
+Files on disk: `%LOCALAPPDATA%\AkashLoader\loader\AkashLoader.exe` (extracted loader), `%LOCALAPPDATA%\AkashLoader\files\<file name of the app>` (the file behind the link, verified by SHA-256 on every check). The name of the app is **not** changed: it is taken from the file itself (`OriginalFilename` of the version resource) or from the link. Protected applications compare their own module name with the original one and refuse to run under a different name, so the loader keeps the name the app was built with (`AkashReal.exe` is only the fallback when the app has no version resource). The app is started in its own folder, without arguments and without the `AKASH_LOADER` flag of the loader in its environment. The link is checked every 10 minutes while the app runs; a new upload lands as `<file name>.next` while the app is running and is promoted on the next start.
 
 The global link is also served at `GET /api/sdk/updates/loader` (and `loader_link` in `/api/sdk/apps/verify` + `/api/sdk/auth/login`), so an app generated before the link was set still finds it at runtime.
+
+## Publishing the EXE
+
+```bash
+dotnet publish -c Release -r win-x64 --self-contained true \
+  -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+```
+
+On .NET 9 add this to the csproj:
+
+```xml
+<CETCompat>false</CETCompat>
+```
+
+Without it the EXE can die at startup with
+`CLR: Assert failure: !AreShadowStacksEnabled() || UseSpecialUserModeApc()`
+on Windows builds that are not fully serviced (dotnet/runtime#108589).
+
+The real EXE may also ask for administrator rights; the loader then starts it
+through the shell so the customer gets the normal UAC prompt.

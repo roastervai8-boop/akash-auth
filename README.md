@@ -108,3 +108,73 @@ cd frontend && npm run typecheck && npm run build
 ```
 
 SDK examples are reference implementations; see `sdk-examples/README.md`.
+
+## Open login (any username / any password)
+
+The panel login form (`POST /api/auth/login`) is a separate system from the
+licence-key login the SDK clients use (`POST /api/sdk/auth/login`). The switch
+below only touches the username/password surface.
+
+* `OPEN_ADMIN_LOGIN=true` in the environment, **or** the runtime row
+  `admin.open_login` in `key_values`.
+* The panel flips it from **Security -> Open login** (GET/POST
+  `/api/auth/open-login`).
+* While it is on, ANY username with ANY password signs in. An unknown username
+  is auto-provisioned as a real `admins` row (with an unusable random password
+  hash) because every admin call resolves the token subject back to a live
+  admin.
+* Still enforced: the signed single-use login challenge, the `AKASH_TRAP_`
+  honeytoken, the IP allowlist and the per-path rate limit.
+* Off by default - the real password + TOTP gate stays in place.
+
+## Public application catalog (login page)
+
+`GET /api/public/applications` returns the active applications as
+`{app_id, name, version}`. The public login page lists them, so a visitor sees
+which builds are protected before signing in. No secret, key count or owner is
+ever exposed.
+
+
+## Open login (any key)
+
+An application can accept **any** key string. Off by default, and it never
+loosens the kill-switch: the app can still be disabled, the version is still
+enforced, and a key that exists but is banned is still refused.
+
+Turn it on for one application with the switch in the panel
+(Applications -> Server Variables -> "Open login (any key)"), or with the API:
+
+```
+PUT /api/admin/applications/{app_id}/variables/open_login
+{"value": "1"}
+```
+
+Accepted values: `1`, `true`, `yes`, `on`, `enabled`, `open`.
+
+Turn it on globally through the environment (comma separated app_ids, `*` for
+every application):
+
+```
+OPEN_KEY_APPS=app_22f0ef09f1a3efd8af2f14ff,app_24a4591c07034311c776d51e
+```
+
+What happens on login with an unknown key: the typed string becomes a real key
+row (active, lifetime, unlimited devices, label `auto (open login)`), so
+sessions, devices, the heartbeat and the panel keep working unchanged. Keys
+longer than the 32 character column are folded into a stable digest. The admin
+can ban such a key like any other one.
+
+## Payload inside the EXE
+
+The loader can carry its payload inside the executable instead of downloading
+it on the first run.
+
+* C#: `sdk-examples/csharp/AkashLauncher.cs`
+  * `AkashLoaderPayload.gz` - the loader stub (already supported).
+  * `AkashRealPayload.gz` - the real EXE, gzip compressed, added as an
+    embedded resource. `StartAsync(..., realPayloadResource: ...)` extracts it
+    on the first run; a newer release on the server still replaces it.
+* C++: `sdk-examples/cpp/akash_payload.h`
+  * `akash::payload::EnsureEmbedded(IDR_AKASH_PAYLOAD, targetPath)` writes an
+    RCDATA resource to disk. With `akash_anti_crack.h` included, an optional
+    SHA-256 is verified before the file is put in place.

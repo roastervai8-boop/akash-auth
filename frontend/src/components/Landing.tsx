@@ -17,7 +17,12 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
-import { BASE_URL, checkHealth } from "@/lib/api";
+import {
+  BASE_URL,
+  checkHealth,
+  listPublicApplications,
+  type PublicApplication,
+} from "@/lib/api";
 import { SITE_VERSION_LABEL } from "@/lib/site-version";
 import { cn } from "@/lib/utils";
 import { Typewriter } from "@/components/Typewriter";
@@ -111,12 +116,28 @@ function LiveStats({ live }: { live: LiveState }) {
 
 export function Landing() {
   const [live, setLive] = useState<LiveState>("loading");
+  const [apps, setApps] = useState<PublicApplication[]>([]);
 
   useEffect(() => {
     let mounted = true;
     void checkHealth().then((ok) => {
       if (mounted) setLive(ok ? "online" : "offline");
     });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // The application catalog is public, so the login page can show what
+  // this platform protects before anyone signs in. A failure here is not
+  // fatal - the section simply stays hidden.
+  useEffect(() => {
+    let mounted = true;
+    void listPublicApplications()
+      .then((list) => {
+        if (mounted) setApps(list);
+      })
+      .catch(() => undefined);
     return () => {
       mounted = false;
     };
@@ -283,6 +304,47 @@ export function Landing() {
           })}
         </div>
       </section>
+
+      {/* ═══════════════ APPLICATIONS ═══════════════ */}
+      {apps.length > 0 && (
+        <section className="relative mx-auto max-w-7xl px-4 pb-20 sm:px-6 lg:px-8">
+          <div className="reveal mb-10 max-w-2xl">
+            <div className="eyebrow">Applications</div>
+            <h2 className="display mt-3 text-3xl text-ink-strong sm:text-4xl">
+              Live on this platform.
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-ink-3">
+              Every build below is protected by AKASH AUTH. Sign in to manage
+              keys, versions and sessions.
+            </p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {apps.map((app) => (
+              <div
+                key={app.app_id}
+                className="feature-card glass spotlight reveal rounded-2xl p-6"
+              >
+                <div className="feature-icon text-brand-fg border-brand-2/25 bg-brand-2/12">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <h3 className="mt-4 text-base font-bold tracking-tight text-ink-strong">
+                  {app.name}
+                </h3>
+                <p className="mt-1.5 break-all font-mono text-[11px] text-ink-4">
+                  {app.app_id}
+                </p>
+                <div className="mt-3 flex items-center gap-2 text-[11px] text-ink-3">
+                  <span className="rounded-full border border-emerald-2/30 bg-emerald-2/10 px-2 py-0.5 font-semibold uppercase text-emerald-fg">
+                    Active
+                  </span>
+                  <span>v{app.version}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ═══════════════ STEPS ═══════════════ */}
       <section className="relative border-y border-line bg-wash/60">

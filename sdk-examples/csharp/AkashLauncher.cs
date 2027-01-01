@@ -15,6 +15,7 @@
 //       starts it. A new upload is picked up on the next start.
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -31,8 +32,24 @@ public static class AkashLoader
 {
     public const string EnvironmentFlag = "AKASH_LOADER";
     public const string PayloadResource = "AkashLoaderPayload.gz";
+    // The real EXE can be embedded in the stub as well, so the first run needs
+    // no download at all. Same name pattern, gzip compressed, added as an
+    // embedded resource.
+    public const string RealPayloadResource = "AkashRealPayload.gz";
     public const string LoaderFileName = "AkashLoader.exe";
     public const string RealFileName = "AkashReal.exe";
+
+    /// <summary>
+    /// File name the real EXE gets on disk. Leave it empty to take the name
+    /// from the payload itself (the OriginalFilename of its version
+    /// resource). Protected applications compare their own module name with
+    /// the original one, so a renamed copy can be refused by them.
+    /// </summary>
+    public static string RealExeFileName { get; set; } = "";
+
+    /// <summary>The file name that is really used on disk.</summary>
+    public static string RealFileNameOnDisk =>
+        string.IsNullOrWhiteSpace(RealExeFileName) ? RealFileName : RealExeFileName;
 
     public sealed class StartResult
     {
@@ -48,7 +65,9 @@ public static class AkashLoader
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AkashLoader");
 
     public static string FilesDirectory => Path.Combine(RootDirectory, "files");
-    public static string RealExePath => Path.Combine(FilesDirectory, RealFileName);
+
+    /// <summary>Full path of the real EXE on disk.</summary>
+    public static string RealExePath => Path.Combine(FilesDirectory, RealFileNameOnDisk);
 
     /// <summary>Call after the license gate passed. Exits the stub on success.</summary>
     public static async Task<StartResult> StartAsync(
@@ -56,7 +75,9 @@ public static class AkashLoader
         string? loaderApiUrl = null,
         int intervalMinutes = 10,
         IProgress<string>? status = null,
-        string? payloadResource = null)
+        string? payloadResource = null,
+        string? realPayloadResource = null,
+        string? realFileName = null)
     {
         try
         {
@@ -69,20 +90,41 @@ public static class AkashLoader
                 link = await FetchLinkFromServerAsync(baseUrl).ConfigureAwait(false);
             }
             link = (link ?? "").Trim().TrimEnd('/');
-            if (link.Length == 0)
-            {
-                return new StartResult
-                {
-                    Started = false,
-                    Error = "No loader link is set. Add one in Workspace -> Updates.",
-                };
-            }
+            if (!string.IsNullOrWhiteSpace(realFileName)) RealExeFileName = realFileName.Trim();
 
             EnsureLoaderInstalled(payloadResource);
             Directory.CreateDirectory(FilesDirectory);
 
-            var meta = await AkashUpdater.GetLinkMetaAsync(link).ConfigureAwait(false);
+            // The payload can travel inside this EXE. Without a link the
+            // embedded copy is the only source, so the stub starts offline.
+            if (link.Length == 0)
+            {
+                if (!EnsureRealPayloadInstalled(realPayloadResource))
+                {
+                    return new StartResult
+                    {
+                        Started = false,
+                        Error = "No loader link is set. Add one in Workspace -> Updates.",
+                    };
+                }
+            }
+            else if (!File.Exists(RealExePath))
+            {
+                EnsureRealPayloadInstalled(realPayloadResource);
+            }
+
             var real = RealExePath;
+
+            if (link.Length > 0)
+            {
+            var meta = await AkashUpdater.GetLinkMetaAsync(link).ConfigureAwait(false);
+            // The update link knows the original file name of the app.
+            if (!File.Exists(real) && string.IsNullOrWhiteSpace(RealExeFileName) &&
+                !string.IsNullOrWhiteSpace(meta.FileName))
+            {
+                RealExeFileName = Path.GetFileName(meta.FileName);
+                real = RealExePath;
+            }
             if (!File.Exists(real) || !Same(await AkashUpdater.Sha256HexAsync(real).ConfigureAwait(false), meta.Sha256))
             {
                 status?.Report("Downloading...");
@@ -100,9 +142,10 @@ public static class AkashLoader
                     return new StartResult { Started = false, Error = "The application file is in use. Close the app and try again." };
                 }
             }
+            }
 
             var loaderExe = Path.Combine(RootDirectory, "loader", LoaderFileName);
-            var args = "--link \\"" + link + "\\" --dir \\"" + FilesDirectory + "\\" --interval " + Math.Max(1, intervalMinutes);
+            var args = "--link \"" + link + "\" --dir \"" + FilesDirectory + "\" --real \"" + real + "\" --interval " + Math.Max(1, intervalMinutes);
             var psi = new ProcessStartInfo
             {
                 FileName = loaderExe,
@@ -127,10 +170,14 @@ public static class AkashLoader
         var link = ArgValue(args, "--link") ?? "";
         var dir = ArgValue(args, "--dir") ?? FilesDirectory;
         var interval = int.TryParse(ArgValue(args, "--interval"), out var parsed) ? Math.Max(1, parsed) : 10;
+        // The stub tells the loader which file is the real EXE. It keeps the
+        // original name of the application: a renamed copy is refused by the
+        // protection of some apps.
+        var real = ArgValue(args, "--real") ?? Path.Combine(dir, RealFileNameOnDisk);
         CleanupOld();
         try
         {
-            await SyncAsync(link, dir, null).ConfigureAwait(false);
+            await SyncAsync(link, dir, null, real).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -138,10 +185,9 @@ public static class AkashLoader
             return 1;
         }
 
-        var real = Path.Combine(dir, RealFileName);
         // A verified copy left behind by a previous run (the EXE was busy then)
         // is promoted before the real EXE starts.
-        PromoteNext(real, Path.Combine(dir, RealFileName + ".next"));
+        PromoteNext(real, real + ".next");
         if (!File.Exists(real))
         {
             Tekst.Fail("The application file is missing.");
@@ -156,28 +202,48 @@ public static class AkashLoader
             while (true)
             {
                 await Task.Delay(TimeSpan.FromMinutes(interval)).ConfigureAwait(false);
-                try { await SyncAsync(link, dir, null).ConfigureAwait(false); } catch { }
+                try { await SyncAsync(link, dir, null, real).ConfigureAwait(false); } catch { }
             }
         });
 
+        // The real EXE starts the same way the customer starts it by hand:
+        // its own folder is the working directory and it gets no extra
+        // arguments and no extra environment variables from the wrapper.
         var boot = new ProcessStartInfo
         {
             FileName = real,
             Arguments = ArgTail(args, "--link", true),
             UseShellExecute = false,
-            WorkingDirectory = dir,
+            WorkingDirectory = Path.GetDirectoryName(real) ?? dir,
         };
-        Process.Start(boot);
+        boot.Environment.Remove(EnvironmentFlag);
+        try
+        {
+            Process.Start(boot);
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 740)
+        {
+            // The real EXE asks for administrator rights. Starting it through
+            // the shell gives the customer the normal UAC prompt instead of
+            // an "operation requires elevation" error.
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = real,
+                Arguments = ArgTail(args, "--link", true),
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(real) ?? dir,
+            });
+        }
         return 0;
     }
 
-    /// <summary>Make sure <paramref name="dir"/>/AkashReal.exe matches the link.</summary>
-    public static async Task<bool> SyncAsync(string link, string dir, IProgress<string>? status)
+    /// <summary>Make sure the real EXE on disk matches the link.</summary>
+    public static async Task<bool> SyncAsync(string link, string dir, IProgress<string>? status, string? realPath = null)
     {
         if (string.IsNullOrWhiteSpace(link)) return false;
         var meta = await AkashUpdater.GetLinkMetaAsync(link.TrimEnd('/')).ConfigureAwait(false);
         Directory.CreateDirectory(dir);
-        var real = Path.Combine(dir, RealFileName);
+        var real = string.IsNullOrWhiteSpace(realPath) ? Path.Combine(dir, RealFileNameOnDisk) : realPath!;
         var want = meta.Sha256.ToLowerInvariant();
         if (File.Exists(real) && Same(await AkashUpdater.Sha256HexAsync(real).ConfigureAwait(false), want))
             return false;
@@ -271,6 +337,7 @@ public static class AkashLoader
             var a = args[i];
             if (string.Equals(a, "--link", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(a, "--dir", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--real", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(a, "--interval", StringComparison.OrdinalIgnoreCase))
             {
                 i++;
@@ -294,6 +361,79 @@ public static class AkashLoader
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { }
         return null;
+    }
+
+    /// <summary>
+    /// Extract the embedded real EXE payload next to the stub's data.
+    /// Returns false when the stub carries no embedded payload (the download
+    /// path stays in charge then).
+    /// </summary>
+    public static bool EnsureRealPayloadInstalled(string? payloadResource = null)
+    {
+        var resource = string.IsNullOrWhiteSpace(payloadResource) ? RealPayloadResource : payloadResource!;
+        var asm = Assembly.GetExecutingAssembly();
+        using var probe = asm.GetManifestResourceStream(resource);
+        if (probe == null) return false;
+        Directory.CreateDirectory(FilesDirectory);
+        var temp = Path.Combine(FilesDirectory, "payload.new");
+        using (var gz = new GZipStream(probe, CompressionMode.Decompress))
+        using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            gz.CopyTo(fs);
+        }
+
+        // Keep the original name of the application. Protected apps compare
+        // their own module name with the OriginalFilename of their version
+        // resource and refuse to run under a different one.
+        if (string.IsNullOrWhiteSpace(RealExeFileName))
+        {
+            var original = OriginalFileName(temp);
+            if (original.Length > 0) RealExeFileName = original;
+        }
+
+        var target = RealExePath;
+        if (!Swap(target, temp))
+        {
+            AkashUpdater.TryDelete(temp);
+            return false;
+        }
+        RemoveForeignCopies(target);
+        return true;
+    }
+
+    /// <summary>The OriginalFilename of the version resource of an EXE.</summary>
+    private static string OriginalFileName(string path)
+    {
+        try
+        {
+            var name = (FileVersionInfo.GetVersionInfo(path).OriginalFilename ?? "").Trim();
+            if (name.Length == 0) return "";
+            name = Path.GetFileName(name);
+            if (name.Length == 0 || !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return "";
+            foreach (var c in name)
+                if (Array.IndexOf(Path.GetInvalidFileNameChars(), c) >= 0) return "";
+            return name;
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    /// <summary>Delete copies of the app that kept an older file name.</summary>
+    private static void RemoveForeignCopies(string keep)
+    {
+        try
+        {
+            if (!Directory.Exists(FilesDirectory)) return;
+            foreach (var file in Directory.GetFiles(FilesDirectory, "*.exe"))
+            {
+                if (string.Equals(file, keep, StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(Path.GetFileName(file), RealFileName, StringComparison.OrdinalIgnoreCase))
+                    TryDelete(file);
+            }
+        }
+        catch { }
     }
 
     /// <summary>Extract the embedded AkashLoader.exe payload next to the stub's data.</summary>
@@ -324,6 +464,16 @@ public static class AkashLoader
             if (!Directory.Exists(RootDirectory)) return;
             foreach (var f in Directory.GetFiles(RootDirectory, "*.old"))
                 TryDelete(f);
+            // The folder of the real EXE keeps leftovers of an earlier run.
+            // A second EXE with a different name in that folder can look like
+            // tampering to the protection of the application.
+            if (Directory.Exists(FilesDirectory))
+            {
+                foreach (var f in Directory.GetFiles(FilesDirectory, "*.old"))
+                    TryDelete(f);
+                foreach (var f in Directory.GetFiles(FilesDirectory, "*.new"))
+                    TryDelete(f);
+            }
         }
         catch { }
     }

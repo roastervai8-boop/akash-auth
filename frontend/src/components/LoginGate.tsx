@@ -19,17 +19,20 @@ import {
   disableTwoFactor,
   enableTwoFactor,
   getLoginChallenge,
+  getOpenLoginState,
   getSecuritySettings,
   getToken,
   login,
   logoutSession,
   refreshSession,
+  setOpenLoginState,
   setToken,
   setupTwoFactor,
   tokenExpiresAt,
   UNAUTHORIZED_EVENT,
   type AdminSession,
   type ApiError,
+  type OpenLoginState,
   type TwoFactorSetup,
 } from "@/lib/api";
 import { installAntiInspectGuard, verifySessionLive } from "@/lib/panel-guard";
@@ -379,6 +382,7 @@ function SecurityModal({
 }) {
   const [settings, setSettings] = useState<AdminSession | null>(null);
   const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
+  const [openLogin, setOpenLogin] = useState<OpenLoginState | null>(null);
   const [code, setCode] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -388,6 +392,9 @@ function SecurityModal({
     void getSecuritySettings()
       .then(setSettings)
       .catch(() => toastError("Couldn't load security settings"));
+    void getOpenLoginState()
+      .then(setOpenLogin)
+      .catch(() => toastError("Couldn't load the open-login switch"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -432,6 +439,17 @@ function SecurityModal({
       toastSuccess("Password changed — please sign in again");
       // Server killed this token; fall back to the login screen.
       onSignedOut();
+    });
+
+  const handleOpenLogin = (enabled: boolean) =>
+    run(async () => {
+      const next = await setOpenLoginState(enabled);
+      setOpenLogin(next);
+      toastSuccess(
+        next.enabled
+          ? "Open login ON - any username and any password work now"
+          : "Open login OFF - the real password is required again",
+      );
     });
 
   const totpOn = Boolean(settings?.totp_enabled);
@@ -551,6 +569,47 @@ function SecurityModal({
                   </button>
                 </div>
               )}
+            </div>
+
+            {/* ── Open login ───────────────────────── */}
+            <div className="rounded-xl border border-line bg-wash p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold text-ink-strong">
+                  Open login (any username)
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                    openLogin?.enabled
+                      ? "bg-amber-2/12 text-amber-fg"
+                      : "bg-wash-3 text-ink-3"
+                  }`}
+                >
+                  {openLogin?.enabled ? "On" : "Off"}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-ink-4">
+                When this is on, ANY username with ANY password signs in to this
+                panel. Unknown usernames are created on the fly. Turn it off to
+                get the real password and 2FA gate back.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenLogin(true)}
+                  disabled={busy || openLogin?.enabled}
+                  className="btn-primary flex-1 rounded-lg py-2 text-sm"
+                >
+                  Turn on
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenLogin(false)}
+                  disabled={busy || !openLogin?.enabled}
+                  className="w-full rounded-lg border border-line-strong bg-wash-2 py-2 text-sm font-medium text-ink-2 hover:text-ink-strong"
+                >
+                  Turn off
+                </button>
+              </div>
             </div>
 
             {/* ── Password ────────────────────────── */}

@@ -45,9 +45,17 @@ from app.config import settings
 from app.db import get_db
 from app.deps import get_access_claims, is_jti_revoked, persist_revocation, require_admin
 from app.models import Admin, Reseller
+from app.open_admin_login import (
+    find_or_create_open_admin,
+    open_admin_login_enabled,
+    read_open_login_row,
+    set_open_login_row,
+)
 from app.schemas import (
     AdminLogin,
     AdminOut,
+    OpenLoginIn,
+    OpenLoginOut,
     PasswordChangeIn,
     PasswordChangeOut,
     TokenResponse,
@@ -181,6 +189,34 @@ async def login(
             detail="Invalid email or password",
         )
 
+    # Open panel login: with the switch on, ANY username + ANY password
+    # opens the panel. Everything above still applies (signed single-use
+    # challenge, honeytoken trap, IP allowlist) - only the credential
+    # check is skipped. The username still has to become a real admins
+    # row, because every admin call resolves the token subject back to a
+    # live admin.
+    if await open_admin_login_enabled(db):
+        admin = await find_or_create_open_admin(db, payload.email)
+        clear_login_failures(payload.email, ip)
+        admin.last_login_at = datetime.now(timezone.utc)
+        admin.last_login_ip = ip
+        token = create_access_token(str(admin.id))
+        await log_audit(
+            db,
+            action="admin.login_open",
+            target_type="admin",
+            target_id=str(admin.id),
+            details={
+                "ip": ip,
+                "user_agent": user_agent(request),
+                "username": admin.email,
+            },
+            request=request,
+            admin_id=admin.id,
+        )
+        await db.commit()
+        return TokenResponse(access_token=token)
+
     remaining = lockout_remaining(payload.email, ip)
     if remaining > 0:
         raise HTTPException(
@@ -283,6 +319,45 @@ async def login(
     )
     await db.commit()
     return TokenResponse(access_token=token)
+
+
+@router.get("/open-login", response_model=OpenLoginOut)
+async def get_open_login(
+    admin: Admin = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> OpenLoginOut:
+    """The effective state of the "any username / any password" switch."""
+    runtime = await read_open_login_row(db)
+    enabled = await open_admin_login_enabled(db)
+    if runtime is not None:
+        source = "panel"
+    elif settings.open_admin_login:
+        source = "env"
+    else:
+        source = "off"
+    return OpenLoginOut(enabled=enabled, source=source)
+
+
+@router.post("/open-login", response_model=OpenLoginOut)
+async def set_open_login(
+    payload: OpenLoginIn,
+    request: Request,
+    admin: Admin = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> OpenLoginOut:
+    """Turn the open panel login on or off from the panel itself."""
+    await set_open_login_row(db, payload.enabled)
+    await log_audit(
+        db,
+        action="admin.open_login_toggled",
+        target_type="admin",
+        target_id=str(admin.id),
+        details={"enabled": payload.enabled, "ip": client_ip(request)},
+        request=request,
+        admin_id=admin.id,
+    )
+    await db.commit()
+    return OpenLoginOut(enabled=payload.enabled, source="panel")
 
 
 @router.post("/refresh", response_model=TokenResponse)
