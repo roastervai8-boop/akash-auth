@@ -1,5 +1,9 @@
 """Public SDK endpoints and the machine-readable integration manifest."""
 
+import os
+import time
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +51,10 @@ from app.service import (
 from app.version import API_VERSION
 
 router = APIRouter(tags=["sdk"])
+
+# When this process started - the uptime shows from the outside whether the
+# host replaced the instance (a restart costs the clients downtime).
+_PROCESS_START = time.time()
 
 # Reason codes that mean "this key string was rejected". They feed the
 # brute-force budget in app/keyguard.py.
@@ -217,6 +225,30 @@ async def _log_login_attempt(
         request=request,
     )
     await db.commit()
+
+
+@router.get("/health/runtime")
+async def health_runtime() -> dict[str, str]:
+    """Uptime and memory of this instance.
+
+    The free tier has 512 MB of memory and replaces an instance that uses too
+    much of it. The numbers here show from the outside whether the instance
+    was restarted and how much memory it uses.
+    """
+    started = _PROCESS_START
+    memory = "?"
+    try:
+        with open("/proc/self/statm", "r", encoding="ascii") as fh:
+            pages = int(fh.read().split()[1])
+        memory = f"{pages * os.sysconf('SC_PAGE_SIZE') // (1024 * 1024)} MB"
+    except Exception:  # noqa: BLE001 - only a number for humans
+        pass
+    return {
+        "pid": str(os.getpid()),
+        "started_at": datetime.fromtimestamp(started, tz=timezone.utc).isoformat(),
+        "uptime_s": str(int(time.time() - started)),
+        "memory": memory,
+    }
 
 
 @router.get("/health")

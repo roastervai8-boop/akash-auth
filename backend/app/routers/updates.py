@@ -26,7 +26,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import Response
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_audit
@@ -66,7 +66,6 @@ from app.service import as_aware, find_application, utcnow
 # 200 MB is the hard ceiling for one uploaded file. Render's free instance
 # has 512 MB of RAM and the bytes are buffered once for SHA-256 + storage.
 MAX_RELEASE_BYTES = 200 * 1024 * 1024
-_READ_CHUNK = 1024 * 1024
 
 # One statement may only take a few seconds (see ``command_timeout`` in
 # app/db.py). A big file is therefore written to the database in pieces and
@@ -109,20 +108,27 @@ def _clean_file_name(name: str) -> str:
     return base[:200]
 
 
-async def _store_blob(db: AsyncSession, release_id: UUID, data: bytes) -> None:
-    """Put the file bytes of one release into the database.
+async def _store_piece(
+    db: AsyncSession, release_id: UUID, index: int, piece: bytes
+) -> None:
+    """Put one piece of the bytes of a release into the database.
 
     The bytes go into ``release_blob_chunks`` in pieces, every piece with its
     own index. One statement with the whole file needs longer than a single
     statement may take (see ``command_timeout`` in app/db.py) - a 34 MB
     upload ended in HTTP 500 - while every piece on its own stays quick.
+
+    A plain insert (not an object in the session) keeps the piece out of the
+    identity map, so the memory of the instance holds one piece and not the
+    whole file.
     """
-    for index, offset in enumerate(range(0, len(data), _BLOB_CHUNK_BYTES)):
-        piece = data[offset:offset + _BLOB_CHUNK_BYTES]
-        db.add(ReleaseBlobChunk(release_id=release_id, chunk_index=index, data=piece))
-        # One statement per piece: a flush that collects all pieces would be
-        # one statement with the whole file again.
-        await db.flush()
+    await db.execute(
+        insert(ReleaseBlobChunk.__table__).values(
+            release_id=release_id,
+            chunk_index=index,
+            data=piece,
+        )
+    )
 
 
 async def _read_blob(db: AsyncSession, release_id: UUID) -> bytes | None:
@@ -267,34 +273,14 @@ async def upload_release(
         raise HTTPException(status_code=422, detail="Version is too long")
     cleaned_notes = notes.strip()[:1000] or None
 
-    digest = hashlib.sha256()
-    chunks: list[bytes] = []
-    size = 0
-    while True:
-        chunk = await file.read(_READ_CHUNK)
-        if not chunk:
-            break
-        size += len(chunk)
-        if size > MAX_RELEASE_BYTES:
-            raise HTTPException(
-                status_code=413,
-                detail=f"File is too large (max {MAX_RELEASE_BYTES // (1024 * 1024)} MB)",
-            )
-        digest.update(chunk)
-        chunks.append(chunk)
-    await file.close()
-    if size == 0:
-        raise HTTPException(status_code=400, detail="File is empty")
-    data = b"".join(chunks)
-
     ext = "." + lowered.rsplit(".", 1)[-1]
     release = AppRelease(
         application_id=app.id,
         file_name=file_name,
         content_type=_CONTENT_TYPES.get(ext, "application/octet-stream"),
         version=cleaned_version,
-        size_bytes=size,
-        sha256=digest.hexdigest(),
+        size_bytes=0,
+        sha256="",
         notes=cleaned_notes,
         is_published=True,
         is_active=True,
@@ -304,7 +290,36 @@ async def upload_release(
     )
     db.add(release)
     await db.flush()
-    await _store_blob(db, release.id, data)
+
+    # The file is read and written piece by piece. The instance has 512 MB of
+    # memory on the free tier, so the whole file must not sit in it at once -
+    # the old code held it twice and every piece stayed in the session as
+    # well. The hash is calculated while the file is read; the row gets the
+    # real hash at the end.
+    digest = hashlib.sha256()
+    size = 0
+    index = 0
+    while True:
+        piece = await file.read(_BLOB_CHUNK_BYTES)
+        if not piece:
+            break
+        size += len(piece)
+        if size > MAX_RELEASE_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File is too large (max {MAX_RELEASE_BYTES // (1024 * 1024)} MB)",
+            )
+        digest.update(piece)
+        await _store_piece(db, release.id, index, piece)
+        index += 1
+        del piece
+    await file.close()
+    if size == 0:
+        raise HTTPException(status_code=400, detail="File is empty")
+
+    release.size_bytes = size
+    release.sha256 = digest.hexdigest()
+    await db.flush()
 
     changes: dict[str, object] = {
         "file_name": file_name,
