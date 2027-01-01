@@ -26,7 +26,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import Response
-from sqlalchemy import delete, func, select
+from sqlalchemy import LargeBinary, bindparam, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_audit
@@ -67,6 +67,13 @@ from app.service import as_aware, find_application, utcnow
 MAX_RELEASE_BYTES = 200 * 1024 * 1024
 _READ_CHUNK = 1024 * 1024
 
+# One statement may only take a few seconds (see ``command_timeout`` in
+# app/db.py). A big file is therefore written to the database in pieces and
+# read back in pieces, so that no single statement has to carry the whole
+# file - 34 MB in one statement needs longer than the budget and the upload
+# dies with HTTP 500.
+_BLOB_CHUNK_BYTES = 4 * 1024 * 1024
+
 # Executables and libraries a loader may ship. Anything else is refused.
 _ALLOWED_EXT = (
     ".exe",
@@ -99,6 +106,80 @@ def _clean_file_name(name: str) -> str:
     base = (name or "").replace("\\", "/").split("/")[-1].strip()
     base = re.sub(r"[\x00-\x1f]", "", base)
     return base[:200]
+
+
+def _is_postgres(db: AsyncSession) -> bool:
+    """True when the session talks to PostgreSQL (not to the SQLite setup)."""
+    try:
+        return db.get_bind().dialect.name == "postgresql"
+    except Exception:  # noqa: BLE001 - no bind means "not postgres"
+        return False
+
+
+async def _store_blob(db: AsyncSession, release_id: UUID, data: bytes) -> None:
+    """Put the file bytes of one release into the database.
+
+    On PostgreSQL the bytes are written in pieces: the first piece creates the
+    row, every next piece is appended to it (``bytea || bytea``). One single
+    statement with the whole file needs longer than a statement is allowed to
+    take, and every piece on its own stays small enough to be quick.
+    """
+    if not _is_postgres(db):
+        db.add(ReleaseBlob(release_id=release_id, data=data))
+        await db.flush()
+        return
+
+    table = ReleaseBlob.__table__
+    for offset in range(0, len(data), _BLOB_CHUNK_BYTES):
+        piece = data[offset:offset + _BLOB_CHUNK_BYTES]
+        if offset == 0:
+            db.add(ReleaseBlob(release_id=release_id, data=piece))
+            await db.flush()
+            continue
+        await db.execute(
+            update(table)
+            .where(table.c.release_id == release_id)
+            .values(data=table.c.data.concat(bindparam("piece", type_=LargeBinary))),
+            {"piece": piece},
+        )
+
+
+async def _read_blob(db: AsyncSession, release_id: UUID) -> bytes | None:
+    """Get the file bytes of one release back (``None`` when there are none).
+
+    On PostgreSQL the bytes come in pieces (``substring(bytea, from, for)``),
+    for the same reason they are written in pieces.
+    """
+    table = ReleaseBlob.__table__
+    if not _is_postgres(db):
+        return await db.scalar(
+            select(table.c.data).where(table.c.release_id == release_id)
+        )
+
+    try:
+        size = await db.scalar(
+            select(func.length(table.c.data)).where(table.c.release_id == release_id)
+        )
+        if size is None:
+            return None
+        parts: list[bytes] = []
+        offset = 0
+        while offset < size:
+            piece = await db.scalar(
+                select(
+                    func.substring(table.c.data, offset + 1, _BLOB_CHUNK_BYTES)
+                ).where(table.c.release_id == release_id)
+            )
+            if not piece:
+                break
+            parts.append(piece)
+            offset += len(piece)
+        return b"".join(parts)
+    except Exception:  # noqa: BLE001 - the whole row is the fallback
+        await db.rollback()
+        return await db.scalar(
+            select(table.c.data).where(table.c.release_id == release_id)
+        )
 
 
 def release_to_out(release: AppRelease, app: Application | None = None) -> ReleaseOut:
@@ -261,7 +342,7 @@ async def upload_release(
     )
     db.add(release)
     await db.flush()
-    db.add(ReleaseBlob(release_id=release.id, data=data))
+    await _store_blob(db, release.id, data)
 
     changes: dict[str, object] = {
         "file_name": file_name,
@@ -659,7 +740,7 @@ async def download_release_meta(
     ``{copied link}/meta`` before downloading, so one copied link is all a
     loader needs. 404 for unknown or hidden releases, same as the download.
     """
-    release, _blob = await _published_release(db, release_id)
+    release = await _published_release(db, release_id)
     return Response(
         content=json.dumps(
             {
@@ -675,20 +756,22 @@ async def download_release_meta(
     )
 
 
-async def _published_release(db: AsyncSession, release_id: str) -> tuple[AppRelease, ReleaseBlob]:
+async def _published_release(db: AsyncSession, release_id: str) -> AppRelease:
+    """The published release - without the file bytes.
+
+    The bytes live in their own table and are only read when a client really
+    downloads the file, so the metadata of a link stays cheap.
+    """
     try:
         rid = UUID(release_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="Release not found")
-    result = await db.execute(
-        select(AppRelease, ReleaseBlob)
-        .join(ReleaseBlob, ReleaseBlob.release_id == AppRelease.id)
-        .where(AppRelease.id == rid, AppRelease.is_published.is_(True))
+    release = await db.scalar(
+        select(AppRelease).where(AppRelease.id == rid, AppRelease.is_published.is_(True))
     )
-    row = result.first()
-    if row is None:
+    if release is None:
         raise HTTPException(status_code=404, detail="Release not found or not published")
-    return row[0], row[1]
+    return release
 
 
 @sdk_router.get("/sdk/updates/{release_id}/download")
@@ -698,17 +781,20 @@ async def download_release(
 ) -> Response:
     # A browser that opened the "Copy link" URL ends in "/download" and gets
     # the raw file, so the copied link works on its own.
-    release, blob = await _published_release(db, release_id)
+    release = await _published_release(db, release_id)
+    data = await _read_blob(db, release.id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Release not found or not published")
     release.download_count = (release.download_count or 0) + 1
     await db.commit()
     # ASCII-safe Content-Disposition: the stored name is already sanitised.
     filename = release.file_name.replace('"', "") or "update.bin"
     return Response(
-        content=blob.data,
+        content=data,
         media_type=release.content_type or "application/octet-stream",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
-            "Content-Length": str(len(blob.data)),
+            "Content-Length": str(len(data)),
             "X-Update-Sha256": release.sha256,
             "Cache-Control": "no-store",
             # Let nginx/Render proxy stream the file instead of buffering it.

@@ -181,8 +181,11 @@ public static class AkashLoader
         }
         catch (Exception ex)
         {
-            Tekst.Fail("Unable to reach the update server." + Environment.NewLine + ex.Message);
-            return 1;
+            // An update that is blocked (virus scanner) or unreachable is not
+            // a reason to leave the customer with nothing: the build that is
+            // already on disk is started instead.
+            Console.WriteLine(
+                "Update check failed (" + ex.Message + ") - starting the installed build.");
         }
 
         // A verified copy left behind by a previous run (the EXE was busy then)
@@ -244,6 +247,16 @@ public static class AkashLoader
         var meta = await AkashUpdater.GetLinkMetaAsync(link.TrimEnd('/')).ConfigureAwait(false);
         Directory.CreateDirectory(dir);
         var real = string.IsNullOrWhiteSpace(realPath) ? Path.Combine(dir, RealFileNameOnDisk) : realPath!;
+        // The link must deliver the program this wrapper starts. A link to
+        // another file (a leftover upload of a different project) must never
+        // replace the application on disk.
+        var linkName = (meta.FileName ?? "").Trim();
+        var realName = Path.GetFileName(real);
+        if (linkName.Length > 0 && realName.Length > 0 && !Same(linkName, realName))
+        {
+            status?.Report("Skipped: the update link points to another file (" + linkName + ").");
+            return false;
+        }
         var want = meta.Sha256.ToLowerInvariant();
         if (File.Exists(real) && Same(await AkashUpdater.Sha256HexAsync(real).ConfigureAwait(false), want))
             return false;
